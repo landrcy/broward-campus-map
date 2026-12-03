@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Broward College — Realistic Isometric 3D Campus Map</title>
-  <meta name="description" content="True orthographic 3D isometric map of Broward College A. Hugh Adams Central Campus (Davie, FL) built with Three.js, real Esri aerial satellite imagery, exact OpenStreetMap building footprints, accurate building heights, 3D trees, and crisp subtle outlines." />
+  <title>Isometric Broward — Broward College Central Campus</title>
+  <meta name="description" content="Isometric SF-style realistic pixel-art map and interactive 3D orthographic engine of Broward College A. Hugh Adams Central Campus (Davie, FL), grounded in real satellite imagery and OpenStreetMap 3D building footprints." />
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -12,7 +12,6 @@
 
   <link rel="stylesheet" href="style.css" />
 
-  <!-- Three.js ES Module Import Map -->
   <script type="importmap">
     {
       "imports": {
@@ -22,7 +21,7 @@
   </script>
 </head>
 <body>
-  <!-- Subtle Real-Time Ink Outline Post-Process Filter for Ground & Details -->
+  <!-- Subtle SVG Ink Outline Filter for Live 3D Engine Mode -->
   <svg class="svg-filters" aria-hidden="true" width="0" height="0">
     <defs>
       <filter id="iso-outline-filter" color-interpolation-filters="sRGB" x="0%" y="0%" width="100%" height="100%">
@@ -54,28 +53,34 @@
     </defs>
   </svg>
 
-  <!-- Full-Viewport Three.js Isometric Canvas -->
-  <main id="scene-viewport" aria-label="Interactive 3D isometric map of Broward College Central Campus">
+  <!-- MODE 1 (Default): Isometric SF Deep-Zoom Painted Map Viewport -->
+  <section id="iso-sf-viewport" class="viewport active" aria-label="Isometric SF style Broward College map">
+    <canvas id="iso-sf-canvas"></canvas>
+    <div id="sf-markers-layer" class="markers-layer"></div>
+  </section>
+
+  <!-- MODE 2: Live Three.js Orthographic 3D Engine Viewport -->
+  <section id="three-viewport" class="viewport" aria-label="Live Three.js 3D isometric engine">
     <canvas id="scene-canvas" class="has-outline"></canvas>
-    <div id="markers-layer" aria-hidden="false"></div>
-  </main>
+    <div id="markers-layer" class="markers-layer"></div>
+  </section>
 
   <!-- Loading Overlay -->
   <div id="loader" class="loader" role="status" aria-live="polite">
     <div class="loader-card">
       <div class="loader-spinner"></div>
-      <p id="loader-text">Loading real aerial scan &amp; 3D campus geometry…</p>
+      <p id="loader-text">Loading Isometric Broward campus map…</p>
     </div>
   </div>
 
-  <!-- Top-Left Campus Header & Landmark Jump -->
+  <!-- Top-Left Minimal Header & Mode Switcher -->
   <header id="hud-header" class="hud-panel hud-top-left">
     <div class="brand-row">
       <div>
-        <h1>Broward College</h1>
-        <p class="subtitle">Central Campus · Davie, FL · Real 3D Isometric</p>
+        <h1>Isometric Broward</h1>
+        <p class="subtitle">Broward College Central Campus · Davie, FL</p>
       </div>
-      <button id="btn-toggle-ui" class="icon-btn" title="Hide controls (H)" aria-label="Hide controls">
+      <button id="btn-toggle-ui" class="icon-btn" title="Hide UI (U)" aria-label="Hide UI">
         <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8">
           <path d="M3 10s3-5 7-5 7 5 7 5-3 5-7 5-7-5-7-5z" />
           <circle cx="10" cy="10" r="2.2" />
@@ -83,14 +88,31 @@
       </button>
     </div>
 
-    <div class="landmark-row">
+    <!-- Primary View Switcher -->
+    <nav class="segmented-control two-col" aria-label="Map view mode">
+      <button class="seg-btn active" data-view="sf">Isometric SF Map</button>
+      <button class="seg-btn" data-view="three">Live 3D Engine</button>
+    </nav>
+
+    <!-- Landmark Search / Jump + Surprise Me -->
+    <div class="landmark-bar">
       <label for="landmark-select" class="sr-only">Jump to campus building or landmark</label>
       <select id="landmark-select" class="select-input">
-        <option value="">Jump to campus landmark…</option>
+        <option value="">Fly to campus landmark…</option>
       </select>
+      <button id="btn-random" class="icon-btn" title="Fly to random campus spot" aria-label="Random landmark">
+        <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8">
+          <rect x="3" y="3" width="14" height="14" rx="2.5" />
+          <circle cx="7" cy="7" r="1" fill="currentColor" />
+          <circle cx="13" cy="7" r="1" fill="currentColor" />
+          <circle cx="10" cy="10" r="1" fill="currentColor" />
+          <circle cx="7" cy="13" r="1" fill="currentColor" />
+          <circle cx="13" cy="13" r="1" fill="currentColor" />
+        </svg>
+      </button>
     </div>
 
-    <!-- Selected Building Inspector (appears when clicking a 3D building) -->
+    <!-- Selected Landmark / Building Inspector -->
     <div id="inspector-card" class="inspector-card hidden" role="region" aria-label="Selected building details">
       <div class="inspector-top">
         <strong id="insp-name">Building</strong>
@@ -100,12 +122,38 @@
     </div>
   </header>
 
-  <button id="btn-restore-ui" class="restore-ui-btn hidden" title="Show controls (H)">
+  <button id="btn-restore-ui" class="restore-ui-btn hidden" title="Show Controls (U)">
     Show Controls
   </button>
 
-  <!-- Bottom-Left Isometric Controls -->
-  <aside id="hud-controls" class="hud-panel hud-bottom-left" aria-label="3D isometric controls">
+  <!-- Bottom-Left Compact Dock (Isometric SF Controls) -->
+  <aside id="hud-sf-controls" class="hud-panel hud-bottom-left" aria-label="Isometric SF map controls">
+    <div class="toggles-row">
+      <label class="toggle-chip">
+        <input id="sf-toggle-pins" type="checkbox" checked />
+        <span>Landmarks</span>
+      </label>
+      <label class="toggle-chip">
+        <input id="sf-toggle-crisp" type="checkbox" />
+        <span>Crisp Pixels</span>
+      </label>
+    </div>
+
+    <div class="camera-row">
+      <div class="angle-group">
+        <button id="sf-zoom-out" class="angle-btn" title="Zoom out">−</button>
+        <button id="sf-zoom-in" class="angle-btn" title="Zoom in">+</button>
+        <button id="sf-home" class="action-btn" title="Zoom back out to full campus (H)">Home</button>
+      </div>
+      <div class="action-group">
+        <button id="sf-share" class="action-btn" title="Copy shareable link to this view">Share</button>
+        <button id="sf-download" class="action-btn primary" title="Download full high-res isometric map">Save PNG</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Bottom-Left Dock (Live 3D Engine Controls — shown only in 3D mode) -->
+  <aside id="hud-three-controls" class="hud-panel hud-bottom-left hidden" aria-label="Live 3D engine controls">
     <div class="sliders-row">
       <label class="slider-control">
         <div class="slider-header">
@@ -136,7 +184,7 @@
       <label class="slider-control">
         <div class="slider-header">
           <span>Zoom</span>
-          <span id="zoom-val">1.0×</span>
+          <span id="zoom-val">1.2×</span>
         </div>
         <input id="zoom-slider" type="range" min="55" max="360" value="115" />
       </label>
@@ -158,24 +206,24 @@
     </div>
 
     <div class="camera-row">
-      <div class="angle-group" role="group" aria-label="Isometric angles">
+      <div class="angle-group" role="group" aria-label="Isometric viewing angles">
         <button class="angle-btn active" data-az="45" title="Isometric SE (45°)">SE</button>
         <button class="angle-btn" data-az="135" title="Isometric NE (135°)">NE</button>
         <button class="angle-btn" data-az="225" title="Isometric NW (225°)">NW</button>
         <button class="angle-btn" data-az="315" title="Isometric SW (315°)">SW</button>
       </div>
       <div class="action-group">
-        <button id="btn-reset" class="action-btn" title="Reset isometric overview">Reset</button>
-        <button id="btn-export" class="action-btn primary" title="Download crisp PNG snapshot">Save PNG</button>
+        <button id="btn-reset" class="action-btn" title="Reset 3D camera">Reset</button>
+        <button id="btn-export" class="action-btn primary" title="Save 3D PNG">Save PNG</button>
       </div>
     </div>
   </aside>
 
-  <!-- Subtle Controls Hint & Attribution -->
+  <!-- Subtle Bottom-Right Hint -->
   <footer id="hud-meta" class="meta-pill">
-    <span>Drag: Pan · Scroll: Zoom · Right-Drag: Rotate</span>
+    <span id="meta-hint">Drag: Pan · Scroll: Zoom · Press H: Full Campus</span>
     <span class="dot">·</span>
-    <span>Esri Satellite &amp; OpenStreetMap</span>
+    <span>Real Esri Satellite &amp; OSM Geometry</span>
   </footer>
 
   <script type="module" src="app.js"></script>

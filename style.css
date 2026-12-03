@@ -1,5 +1,5 @@
 :root {
-  --paper-bg: rgba(250, 248, 243, 0.88);
+  --paper-bg: rgba(250, 248, 243, 0.9);
   --paper-solid: #faf8f3;
   --ink: #1b2228;
   --ink-muted: #55606b;
@@ -27,7 +27,7 @@ body {
   overflow: hidden;
   font-family: var(--font-sans);
   color: var(--ink);
-  background: #cfd8c9;
+  background: #2b342b;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -49,15 +49,25 @@ body {
   border: 0;
 }
 
-/* Full-Viewport 3D Scene */
-#scene-viewport {
+.hidden {
+  display: none !important;
+}
+
+/* Viewports */
+.viewport {
   position: fixed;
   inset: 0;
   width: 100vw;
   height: 100vh;
   overflow: hidden;
+  display: none;
 }
 
+.viewport.active {
+  display: block;
+}
+
+#iso-sf-canvas,
 #scene-canvas {
   display: block;
   width: 100%;
@@ -66,15 +76,20 @@ body {
   touch-action: none;
 }
 
+#iso-sf-canvas:active,
 #scene-canvas:active {
   cursor: grabbing;
+}
+
+#iso-sf-canvas.crisp {
+  image-rendering: pixelated;
 }
 
 #scene-canvas.has-outline {
   filter: url(#iso-outline-filter);
 }
 
-#markers-layer {
+.markers-layer {
   position: fixed;
   inset: 0;
   pointer-events: none;
@@ -90,7 +105,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(226, 232, 222, 0.78);
+  background: rgba(226, 232, 222, 0.8);
   backdrop-filter: blur(8px);
   transition: opacity 0.35s ease, visibility 0.35s ease;
 }
@@ -151,7 +166,7 @@ body {
 .hud-top-left {
   top: 16px;
   left: 16px;
-  width: 286px;
+  width: 294px;
   padding: 14px 16px;
   display: flex;
   flex-direction: column;
@@ -180,33 +195,56 @@ body {
   margin-top: 2px;
 }
 
-.icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-sm);
+/* Segmented Mode Switcher */
+.segmented-control {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 3px;
+  padding: 3px;
+  background: rgba(27, 34, 40, 0.08);
   border: 1px solid var(--ink-border);
-  background: rgba(255, 255, 255, 0.6);
-  color: var(--ink);
-  cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease;
+  border-radius: var(--radius-sm);
 }
 
-.icon-btn:hover {
+.seg-btn {
+  border: none;
+  background: transparent;
+  padding: 6px 8px;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-muted);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.seg-btn:hover {
+  color: var(--ink);
+}
+
+.seg-btn.active {
   background: #ffffff;
-  border-color: var(--ink-border-strong);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(20, 28, 36, 0.14);
+}
+
+.landmark-bar {
+  display: flex;
+  gap: 6px;
+  align-items: center;
 }
 
 .select-input {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   padding: 7px 10px;
   font-family: var(--font-sans);
   font-size: 12.5px;
   font-weight: 500;
   color: var(--ink);
-  background: rgba(255, 255, 255, 0.8);
+  background: rgba(255, 255, 255, 0.82);
   border: 1px solid var(--ink-border);
   border-radius: var(--radius-sm);
   cursor: pointer;
@@ -219,19 +257,35 @@ body {
   border-color: var(--accent);
 }
 
-/* Selected Building Inspector */
+.icon-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--ink-border);
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--ink);
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.icon-btn:hover {
+  background: #ffffff;
+  border-color: var(--ink-border-strong);
+}
+
+/* Selected Landmark / Building Inspector */
 .inspector-card {
   padding: 10px 12px;
-  background: rgba(255, 255, 255, 0.82);
+  background: rgba(255, 255, 255, 0.86);
   border: 1px solid var(--ink-border-strong);
   border-radius: var(--radius-sm);
   display: flex;
   flex-direction: column;
   gap: 4px;
-}
-
-.inspector-card.hidden {
-  display: none;
 }
 
 .inspector-top {
@@ -266,11 +320,11 @@ body {
 .hud-bottom-left {
   bottom: 16px;
   left: 16px;
-  width: 286px;
-  padding: 14px 16px;
+  width: 294px;
+  padding: 13px 15px;
   display: flex;
   flex-direction: column;
-  gap: 11px;
+  gap: 10px;
 }
 
 .sliders-row {
@@ -317,10 +371,10 @@ input[type='range'] {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 4px 8px;
+  padding: 4px 9px;
   font-size: 11.5px;
   font-weight: 500;
-  background: rgba(255, 255, 255, 0.65);
+  background: rgba(255, 255, 255, 0.72);
   border: 1px solid var(--ink-border);
   border-radius: 999px;
   cursor: pointer;
@@ -346,19 +400,21 @@ input[type='range'] {
   padding-top: 10px;
 }
 
-.angle-group {
+.angle-group,
+.action-group {
   display: flex;
-  gap: 3px;
+  gap: 4px;
 }
 
 .angle-btn {
-  width: 30px;
+  min-width: 28px;
   height: 28px;
+  padding: 0 6px;
   font-family: var(--font-display);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--ink-muted);
-  background: rgba(255, 255, 255, 0.65);
+  background: rgba(255, 255, 255, 0.72);
   border: 1px solid var(--ink-border);
   border-radius: 6px;
   cursor: pointer;
@@ -376,11 +432,6 @@ input[type='range'] {
   border-color: var(--ink);
 }
 
-.action-group {
-  display: flex;
-  gap: 5px;
-}
-
 .action-btn {
   padding: 5px 10px;
   height: 28px;
@@ -388,7 +439,7 @@ input[type='range'] {
   font-size: 11.5px;
   font-weight: 600;
   color: var(--ink);
-  background: rgba(255, 255, 255, 0.8);
+  background: rgba(255, 255, 255, 0.82);
   border: 1px solid var(--ink-border-strong);
   border-radius: 6px;
   cursor: pointer;
@@ -427,10 +478,6 @@ input[type='range'] {
   cursor: pointer;
 }
 
-.restore-ui-btn.hidden {
-  display: none;
-}
-
 .meta-pill {
   position: fixed;
   right: 14px;
@@ -454,7 +501,7 @@ input[type='range'] {
   opacity: 0.5;
 }
 
-/* 3D-Projected Landmark Markers */
+/* Landmark Markers */
 .campus-marker {
   position: absolute;
   top: 0;
@@ -468,7 +515,7 @@ input[type='range'] {
   background: rgba(250, 248, 243, 0.94);
   border: 1.5px solid #1b2228;
   border-radius: 999px;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
   font-family: var(--font-sans);
   font-size: 11px;
   font-weight: 600;
