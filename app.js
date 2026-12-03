@@ -1,13 +1,15 @@
 import * as THREE from 'three';
 
 /* ==========================================================================
-   Isometric Broward — Bright, Razor-Sharp Orthographic 3D Campus Engine
-   - 4096px crisp Isometric-SF-palette vector ground from 100% real OSM roads,
-     sidewalks, parking lots, lakes, tennis courts, and baseball fields
-   - 275 exact real OSM building footprints with accurate heights & roofs
-   - Detailed multi-clustered Isometric SF 3D live oaks & arching multi-frond
-     royal palms with crisp ink outlines
-   - Background-free minimal text labels & zero AI-hallucinated holograms
+   Isometric Broward — Bright, Color-Accurate Orthographic 3D Campus Engine
+   - 4096px crisp Isometric-SF-palette OSM vector ground with true-angle
+     parking lots, tennis courts, baseball fields, walkways & lakes
+   - 275 exact real OSM buildings with satellite-matched roof colors, true
+     Broward College / FAU exterior palettes, skylights, HVAC & crisp outlines
+   - 520 neatly aligned 3D parked cars + 1,500 multi-clustered outlined oaks
+     & 7-frond arching royal palms
+   - Complete 26 clean background-free labels + highlighted student spots
+     (Honors Lounge, Library Study Commons, Seahawk Cafe, FAU Oasis Lounge)
    ========================================================================== */
 
 const canvas = document.getElementById('scene-canvas');
@@ -50,7 +52,7 @@ let selectedMesh = null;
 let selectedOrigEmissive = null;
 
 /* --------------------------------------------------------------------------
-   Bright Isometric-SF-Palette Architectural Facade Textures
+   Color-Accurate Broward College & FAU Davie Facade Textures
    -------------------------------------------------------------------------- */
 function makeFacadeTexture(kind) {
   const c = document.createElement('canvas');
@@ -58,76 +60,104 @@ function makeFacadeTexture(kind) {
   c.height = 256;
   const ctx = c.getContext('2d');
 
-  if (kind === 'campus_modern') {
-    // Bright sunlit Florida limestone & crisp blue-gray glass ribbons
-    ctx.fillStyle = '#ece6da';
+  if (kind === 'bc_glass') {
+    // Library (17), Student Services (19), Health Sim (1008): crisp off-white limestone & reflective blue glass
+    ctx.fillStyle = '#ecebe6';
     ctx.fillRect(0, 0, 256, 256);
     for (let f = 0; f < 4; f++) {
       const y = f * 64;
-      ctx.fillStyle = '#d3ccbe';
+      ctx.fillStyle = '#d4d3cd';
       ctx.fillRect(0, y, 256, 4);
-      const grad = ctx.createLinearGradient(0, y + 14, 0, y + 52);
-      grad.addColorStop(0, '#5a788f');
-      grad.addColorStop(0.45, '#7294ad');
-      grad.addColorStop(1, '#476277');
+      const grad = ctx.createLinearGradient(0, y + 12, 0, y + 54);
+      grad.addColorStop(0, '#4f7696');
+      grad.addColorStop(0.45, '#729ec0');
+      grad.addColorStop(1, '#3f627e');
       ctx.fillStyle = grad;
-      ctx.fillRect(6, y + 14, 244, 38);
-      // Crisp vertical piers & mullions
-      ctx.fillStyle = '#e7e1d5';
-      for (let x = 0; x < 256; x += 64) ctx.fillRect(x, y, 10, 64);
-      ctx.fillStyle = '#334857';
-      for (let x = 32; x < 256; x += 32) ctx.fillRect(x, y + 14, 2, 38);
+      ctx.fillRect(6, y + 12, 244, 42);
+      ctx.fillStyle = '#e7e6e0';
+      for (let x = 0; x < 256; x += 64) ctx.fillRect(x, y, 9, 64);
+      ctx.fillStyle = '#2c465c';
+      for (let x = 32; x < 256; x += 32) ctx.fillRect(x, y + 12, 2, 42);
+    }
+  } else if (kind === 'bc_honors') {
+    // Building 3 Honors College & Honors Lounge: warm sunlit cream limestone, gold-bronze trim & tall windows
+    ctx.fillStyle = '#f0e6d2';
+    ctx.fillRect(0, 0, 256, 256);
+    for (let f = 0; f < 4; f++) {
+      const y = f * 64;
+      ctx.fillStyle = '#d6c6a8';
+      ctx.fillRect(0, y, 256, 6);
+      for (let x = 14; x < 248; x += 48) {
+        ctx.fillStyle = '#3f5f78';
+        ctx.fillRect(x, y + 14, 32, 40);
+        ctx.fillStyle = '#6b92b0';
+        ctx.fillRect(x + 2, y + 16, 14, 36);
+        ctx.fillStyle = '#b99762';
+        ctx.fillRect(x - 1, y + 12, 34, 3);
+      }
     }
   } else if (kind === 'fau_brick') {
-    // Warm sunlit FAU terracotta brick + cream spandrel bands
-    ctx.fillStyle = '#cc8467';
+    // FAU Davie (49, 52, 54): authentic warm terracotta brick & cream spandrels with dark glass
+    ctx.fillStyle = '#cc8162';
     ctx.fillRect(0, 0, 256, 256);
-    ctx.fillStyle = 'rgba(110, 52, 34, 0.12)';
+    ctx.fillStyle = 'rgba(115, 50, 32, 0.14)';
     for (let y = 0; y < 256; y += 8) ctx.fillRect(0, y, 256, 2);
     for (let f = 0; f < 4; f++) {
       const y = f * 64;
-      ctx.fillStyle = '#ede6d8';
+      ctx.fillStyle = '#efe8da';
       ctx.fillRect(0, y, 256, 8);
       for (let x = 14; x < 248; x += 52) {
-        ctx.fillStyle = '#40586b';
+        ctx.fillStyle = '#3c5569';
         ctx.fillRect(x, y + 15, 36, 38);
-        ctx.fillStyle = '#6989a1';
+        ctx.fillStyle = '#6888a1';
         ctx.fillRect(x + 2, y + 17, 15, 34);
       }
     }
-  } else if (kind === 'campus_warm') {
-    // Bright South Florida cream stucco + neat recessed windows
-    ctx.fillStyle = '#f0e7d6';
+  } else if (kind === 'bc_stucco') {
+    // Core Broward College halls (4, 5, 6, 7, 8, 9, 10, 13, 15): warm beige/buff concrete & teal-slate glass
+    ctx.fillStyle = '#e7dcc8';
     ctx.fillRect(0, 0, 256, 256);
     for (let f = 0; f < 4; f++) {
       const y = f * 64;
-      ctx.fillStyle = '#dad0bc';
-      ctx.fillRect(0, y, 256, 4);
+      ctx.fillStyle = '#cfc2ab';
+      ctx.fillRect(0, y, 256, 5);
       for (let x = 14; x < 248; x += 44) {
-        ctx.fillStyle = '#506a7d';
+        ctx.fillStyle = '#4a6475';
         ctx.fillRect(x, y + 16, 28, 36);
-        ctx.fillStyle = '#7999b0';
+        ctx.fillStyle = '#7393a8';
         ctx.fillRect(x + 2, y + 18, 12, 32);
       }
     }
+  } else if (kind === 'bc_modern') {
+    // Institute of Public Safety (21/22), Planetarium (16): clean pale concrete-gray & horizontal glazing
+    ctx.fillStyle = '#e4e2dc';
+    ctx.fillRect(0, 0, 256, 256);
+    for (let f = 0; f < 4; f++) {
+      const y = f * 64;
+      ctx.fillStyle = '#cbc8c0';
+      ctx.fillRect(0, y, 256, 4);
+      ctx.fillStyle = '#526d82';
+      ctx.fillRect(10, y + 16, 236, 34);
+      ctx.fillStyle = '#e0ded8';
+      for (let x = 10; x < 246; x += 58) ctx.fillRect(x, y + 16, 8, 34);
+    }
   } else if (kind === 'garage') {
-    // Clean sunlit multi-deck concrete parking garage
-    ctx.fillStyle = '#e5e2da';
+    // Parking Garage (108): sunlit architectural concrete decks & open shadowed bays
+    ctx.fillStyle = '#e3e0d8';
     ctx.fillRect(0, 0, 256, 256);
     const dh = 256 / 5;
     for (let d = 0; d < 5; d++) {
       const y = d * dh;
-      ctx.fillStyle = '#576069';
+      ctx.fillStyle = '#555e67';
       ctx.fillRect(0, y + 16, 256, dh - 20);
-      ctx.fillStyle = '#ece9e1';
+      ctx.fillStyle = '#eae7df';
       ctx.fillRect(0, y, 256, 17);
-      ctx.fillStyle = '#c8c4ba';
+      ctx.fillStyle = '#c6c2b8';
       ctx.fillRect(0, y + 15, 256, 2);
-      ctx.fillStyle = '#dcd8cf';
+      ctx.fillStyle = '#dad6cd';
       for (let x = 0; x < 256; x += 64) ctx.fillRect(x, y, 11, dh);
     }
   } else if (kind === 'residential') {
-    // Sunlit Florida residential stucco
     ctx.fillStyle = '#f3ead9';
     ctx.fillRect(0, 0, 256, 256);
     for (let f = 0; f < 2; f++) {
@@ -135,7 +165,7 @@ function makeFacadeTexture(kind) {
       for (let x = 24; x < 240; x += 68) {
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(x - 3, y + 32, 34, 46);
-        ctx.fillStyle = '#5a7487';
+        ctx.fillStyle = '#587285';
         ctx.fillRect(x, y + 35, 28, 40);
         ctx.fillStyle = '#ece6da';
         ctx.fillRect(x + 13, y + 35, 2, 40);
@@ -143,17 +173,16 @@ function makeFacadeTexture(kind) {
       }
     }
   } else {
-    // Clean commercial / apartment concrete
-    ctx.fillStyle = '#ebe6dc';
+    ctx.fillStyle = '#eae4d8';
     ctx.fillRect(0, 0, 256, 256);
     for (let f = 0; f < 4; f++) {
       const y = f * 64;
-      ctx.fillStyle = '#d6d0c4';
+      ctx.fillStyle = '#d3ccbe';
       ctx.fillRect(0, y, 256, 4);
       for (let x = 16; x < 244; x += 56) {
-        ctx.fillStyle = '#556e80';
+        ctx.fillStyle = '#536c7e';
         ctx.fillRect(x, y + 15, 34, 37);
-        ctx.fillStyle = '#7c9ab0';
+        ctx.fillStyle = '#7a98ae';
         ctx.fillRect(x + 2, y + 17, 14, 33);
       }
     }
@@ -169,12 +198,14 @@ function makeFacadeTexture(kind) {
 }
 
 /* --------------------------------------------------------------------------
-   Build 275 Real OSM 3D Buildings with Crisp Ink Outlines
+   Build 275 Color-Accurate OSM Buildings with Skylights, HVAC & Outlines
    -------------------------------------------------------------------------- */
 function buildBuildings(buildings) {
   const wallMaterials = {
-    campus_modern: new THREE.MeshLambertMaterial({ map: makeFacadeTexture('campus_modern') }),
-    campus_warm: new THREE.MeshLambertMaterial({ map: makeFacadeTexture('campus_warm') }),
+    bc_glass: new THREE.MeshLambertMaterial({ map: makeFacadeTexture('bc_glass') }),
+    bc_honors: new THREE.MeshLambertMaterial({ map: makeFacadeTexture('bc_honors') }),
+    bc_stucco: new THREE.MeshLambertMaterial({ map: makeFacadeTexture('bc_stucco') }),
+    bc_modern: new THREE.MeshLambertMaterial({ map: makeFacadeTexture('bc_modern') }),
     fau_brick: new THREE.MeshLambertMaterial({ map: makeFacadeTexture('fau_brick') }),
     garage: new THREE.MeshLambertMaterial({ map: makeFacadeTexture('garage') }),
     residential: new THREE.MeshLambertMaterial({ map: makeFacadeTexture('residential') }),
@@ -182,37 +213,22 @@ function buildBuildings(buildings) {
     commercial: new THREE.MeshLambertMaterial({ map: makeFacadeTexture('commercial') })
   };
 
-  const roofs = {
-    flat_light: new THREE.MeshLambertMaterial({ color: 0xe6e3dc }),
-    flat_warm: new THREE.MeshLambertMaterial({ color: 0xdfd8cb }),
-    flat_cool: new THREE.MeshLambertMaterial({ color: 0xd9dee2 }),
-    garage_deck: new THREE.MeshLambertMaterial({ color: 0xd8d5ce }),
-    res: [
-      new THREE.MeshLambertMaterial({ color: 0xc97b59 }),
-      new THREE.MeshLambertMaterial({ color: 0xb86d4f }),
-      new THREE.MeshLambertMaterial({ color: 0x9b7c64 }),
-      new THREE.MeshLambertMaterial({ color: 0x7c868e })
-    ],
-    dome_white: new THREE.MeshLambertMaterial({ color: 0xf7f5ef }),
-    hvac: new THREE.MeshLambertMaterial({ color: 0xd0cdc5 })
-  };
+  const resRoofs = [
+    new THREE.MeshLambertMaterial({ color: 0xc97b59 }),
+    new THREE.MeshLambertMaterial({ color: 0xb86d4f }),
+    new THREE.MeshLambertMaterial({ color: 0x9b7c64 }),
+    new THREE.MeshLambertMaterial({ color: 0x7c868e })
+  ];
+  const domeMat = new THREE.MeshLambertMaterial({ color: 0xf8f6f0 });
+  const hvacMat = new THREE.MeshLambertMaterial({ color: 0xd0cdc5 });
+  const skylightMat = new THREE.MeshLambertMaterial({ color: 0x8bb6d1 });
 
-  const edgeMat = new THREE.LineBasicMaterial({
-    color: 0x20272e,
-    transparent: true,
-    opacity: 0.72
-  });
-  outlineMaterials.push(edgeMat);
-
-  const subEdgeMat = new THREE.LineBasicMaterial({
-    color: 0x303942,
-    transparent: true,
-    opacity: 0.55
-  });
-  outlineMaterials.push(subEdgeMat);
+  const edgeMat = new THREE.LineBasicMaterial({ color: 0x20272e, transparent: true, opacity: 0.72 });
+  const subEdgeMat = new THREE.LineBasicMaterial({ color: 0x303942, transparent: true, opacity: 0.52 });
+  outlineMaterials.push(edgeMat, subEdgeMat);
 
   const group = new THREE.Group();
-  const hvacGeom = new THREE.BoxGeometry(1, 1, 1);
+  const boxGeom = new THREE.BoxGeometry(1, 1, 1);
 
   buildings.forEach((b, idx) => {
     const pts = b.p;
@@ -233,20 +249,17 @@ function buildBuildings(buildings) {
       curveSegments: 2
     });
 
-    const wallMat = (wallMaterials[b.s] || wallMaterials.campus_warm).clone();
-    let topMat = roofs.flat_light;
-    if (b.s === 'garage') topMat = roofs.garage_deck;
-    else if (b.s === 'fau_brick') topMat = roofs.flat_warm;
-    else if (b.s === 'campus_modern') topMat = roofs.flat_cool;
-    else if (isHipped) topMat = roofs.res[idx % roofs.res.length];
+    const wallMat = (wallMaterials[b.s] || wallMaterials.bc_stucco).clone();
+    // Use real satellite-sampled roof color for flat roofs so every building is color-accurate!
+    const topMat = isHipped
+      ? resRoofs[idx % resRoofs.length]
+      : new THREE.MeshLambertMaterial({ color: b.rc || '#e4e0d8' });
 
     const mesh = new THREE.Mesh(extrudeGeom, [topMat, wallMat]);
     mesh.rotation.x = -Math.PI / 2;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.userData = { name: b.n, height: b.h, area: b.a, center: b.c };
-
-    // Razor-sharp native WebGL outline on every building edge
     mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(extrudeGeom, 24), edgeMat));
     group.add(mesh);
     buildingMeshes.push(mesh);
@@ -268,7 +281,7 @@ function buildBuildings(buildings) {
         bevelSize: -Math.min(bw, bd) * 0.28,
         bevelSegments: 1
       });
-      const hip = new THREE.Mesh(hipGeom, roofs.res[idx % roofs.res.length]);
+      const hip = new THREE.Mesh(hipGeom, resRoofs[idx % resRoofs.length]);
       hip.rotation.x = -Math.PI / 2;
       hip.position.y = wallH;
       hip.castShadow = true;
@@ -278,34 +291,42 @@ function buildBuildings(buildings) {
     } else if (b.r === 'dome') {
       const r = Math.min(bw, bd) * 0.36;
       const domeGeom = new THREE.SphereGeometry(r, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2);
-      const dome = new THREE.Mesh(domeGeom, roofs.dome_white);
+      const dome = new THREE.Mesh(domeGeom, domeMat);
       dome.position.set(cx, wallH, cz);
       dome.castShadow = true;
       dome.receiveShadow = true;
       dome.add(new THREE.LineSegments(new THREE.EdgesGeometry(domeGeom, 28), subEdgeMat));
       group.add(dome);
     } else if (b.r === 'theater') {
-      const fly = new THREE.Mesh(hvacGeom, roofs.flat_warm);
+      const fly = new THREE.Mesh(boxGeom, new THREE.MeshLambertMaterial({ color: b.rc || '#dfd8cb' }));
       fly.scale.set(bw * 0.36, 5.2, bd * 0.38);
       fly.position.set(cx, wallH + 2.6, cz);
       fly.castShadow = true;
       fly.receiveShadow = true;
-      fly.add(new THREE.LineSegments(new THREE.EdgesGeometry(hvacGeom), edgeMat));
+      fly.add(new THREE.LineSegments(new THREE.EdgesGeometry(boxGeom), edgeMat));
       group.add(fly);
-    } else if (b.a > 500 && b.s !== 'garage') {
+    } else if (b.a > 450 && b.s !== 'garage') {
+      // Rooftop mechanical units + architectural glass skylight on flagship halls
+      if (b.s === 'bc_glass' || b.s === 'bc_honors' || b.s === 'fau_brick') {
+        const sky = new THREE.Mesh(boxGeom, skylightMat);
+        sky.scale.set(Math.min(bw * 0.28, 12), 0.7, Math.min(bd * 0.16, 6));
+        sky.position.set(cx, wallH + 0.35, cz);
+        sky.add(new THREE.LineSegments(new THREE.EdgesGeometry(boxGeom), subEdgeMat));
+        group.add(sky);
+      }
       const unitCount = b.a > 2400 ? 3 : 2;
       for (let u = 0; u < unitCount; u++) {
-        const uw = Math.min(bw * 0.21, 7.2);
-        const ud = Math.min(bd * 0.17, 5.2);
-        const uh = u === 0 ? 2.0 : 1.3;
-        const ox = (u - (unitCount - 1) * 0.5) * Math.min(bw * 0.24, 11);
-        const oz = (u % 2 === 0 ? -1 : 1) * Math.min(bd * 0.12, 4);
-        const unit = new THREE.Mesh(hvacGeom, roofs.hvac);
+        const uw = Math.min(bw * 0.18, 6.5);
+        const ud = Math.min(bd * 0.14, 4.6);
+        const uh = u === 0 ? 1.9 : 1.2;
+        const ox = (u - (unitCount - 1) * 0.5) * Math.min(bw * 0.26, 12);
+        const oz = (u % 2 === 0 ? -1 : 1) * Math.min(bd * 0.15, 5);
+        const unit = new THREE.Mesh(boxGeom, hvacMat);
         unit.scale.set(uw, uh, ud);
         unit.position.set(cx + ox, wallH + uh * 0.5, cz + oz);
         unit.castShadow = true;
         unit.receiveShadow = true;
-        unit.add(new THREE.LineSegments(new THREE.EdgesGeometry(hvacGeom), subEdgeMat));
+        unit.add(new THREE.LineSegments(new THREE.EdgesGeometry(boxGeom), subEdgeMat));
         group.add(unit);
       }
     }
@@ -315,18 +336,58 @@ function buildBuildings(buildings) {
 }
 
 /* --------------------------------------------------------------------------
+   520 Realistic Tiny 3D Parked Cars in Real Parking Lots (InstancedMesh)
+   -------------------------------------------------------------------------- */
+function buildParkedCars(cars) {
+  if (!cars || !cars.length) return;
+  const group = new THREE.Group();
+
+  const bodyGeom = new THREE.BoxGeometry(1.85, 0.72, 4.1);
+  bodyGeom.translate(0, 0.42, 0);
+  const bodyMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+  const bodyInst = new THREE.InstancedMesh(bodyGeom, bodyMat, cars.length);
+  bodyInst.castShadow = true;
+  bodyInst.receiveShadow = true;
+
+  const cabinGeom = new THREE.BoxGeometry(1.58, 0.58, 2.1);
+  cabinGeom.translate(0, 1.0, -0.15);
+  const cabinMat = new THREE.MeshLambertMaterial({ color: 0x3b4d5c });
+  const cabinInst = new THREE.InstancedMesh(cabinGeom, cabinMat, cars.length);
+
+  // Realistic South Florida commuter car palette
+  const carColors = [0xf2f2ef, 0xd8dce0, 0x9aa4ae, 0x455260, 0x3a6490, 0xb84a42, 0xcab898];
+  const dummy = new THREE.Object3D();
+  const col = new THREE.Color();
+
+  cars.forEach(([x, z, rot, cIdx], i) => {
+    dummy.position.set(x, 0.05, z);
+    dummy.rotation.set(0, rot, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    bodyInst.setMatrixAt(i, dummy.matrix);
+    cabinInst.setMatrixAt(i, dummy.matrix);
+    col.setHex(carColors[cIdx % carColors.length]);
+    bodyInst.setColorAt(i, col);
+  });
+
+  bodyInst.instanceMatrix.needsUpdate = true;
+  bodyInst.instanceColor.needsUpdate = true;
+  cabinInst.instanceMatrix.needsUpdate = true;
+
+  group.add(bodyInst, cabinInst);
+  scene.add(group);
+}
+
+/* --------------------------------------------------------------------------
    Detailed Isometric-SF-Style 3D Trees (Multi-Clustered Oaks & Frond Palms)
    -------------------------------------------------------------------------- */
 function buildDetailedTrees(trees) {
   treesGroup = new THREE.Group();
-
   const oaks = trees.filter((t) => t[2] === 0);
   const palms = trees.filter((t) => t[2] === 1);
-
   const dummy = new THREE.Object3D();
   const color = new THREE.Color();
 
-  // Subtle dark-green ink silhouette outline material for lush Isometric SF trees
   const treeOutlineMat = new THREE.MeshBasicMaterial({
     color: 0x26381e,
     side: THREE.BackSide,
@@ -335,15 +396,16 @@ function buildDetailedTrees(trees) {
   });
   outlineMaterials.push(treeOutlineMat);
 
-  // 1. Lush Multi-Clustered South Florida Live Oaks (4 sculpted organic foliage puffs!)
   if (oaks.length > 0) {
     const trunkGeom = new THREE.CylinderGeometry(0.38, 0.65, 3.0, 6);
     trunkGeom.translate(0, 1.5, 0);
-    const trunkMat = new THREE.MeshLambertMaterial({ color: 0x725943 });
-    const trunkInst = new THREE.InstancedMesh(trunkGeom, trunkMat, oaks.length);
+    const trunkInst = new THREE.InstancedMesh(
+      trunkGeom,
+      new THREE.MeshLambertMaterial({ color: 0x725943 }),
+      oaks.length
+    );
     trunkInst.castShadow = true;
 
-    // 4 overlapping sculpted puffs per oak: base-left, base-right, mid-back, bright crown
     const puffSpecs = [
       { r: 2.35, sx: 1.15, sy: 0.82, sz: 1.1,  x: -1.1, y: 3.9, z:  0.6, palette: [0x588a3e, 0x629644, 0x4f7f38] },
       { r: 2.25, sx: 1.12, sy: 0.84, sz: 1.12, x:  1.2, y: 4.1, z: -0.5, palette: [0x659947, 0x70a64e, 0x5c8e40] },
@@ -355,13 +417,10 @@ function buildDetailedTrees(trees) {
       const g = new THREE.IcosahedronGeometry(spec.r, 1);
       g.scale(spec.sx, spec.sy, spec.sz);
       g.translate(spec.x, spec.y, spec.z);
-
-      const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
-      const inst = new THREE.InstancedMesh(g, mat, oaks.length);
+      const inst = new THREE.InstancedMesh(g, new THREE.MeshLambertMaterial({ color: 0xffffff }), oaks.length);
       inst.castShadow = true;
       inst.receiveShadow = true;
 
-      // Crisp inverted-hull ink outline around each foliage puff
       const outG = new THREE.IcosahedronGeometry(spec.r * 1.08, 1);
       outG.scale(spec.sx, spec.sy, spec.sz);
       outG.translate(spec.x, spec.y, spec.z);
@@ -375,7 +434,6 @@ function buildDetailedTrees(trees) {
         if (pIdx === 0) trunkInst.setMatrixAt(i, dummy.matrix);
         inst.setMatrixAt(i, dummy.matrix);
         outInst.setMatrixAt(i, dummy.matrix);
-
         color.setHex(spec.palette[(i + pIdx) % spec.palette.length]);
         inst.setColorAt(i, color);
       });
@@ -390,15 +448,16 @@ function buildDetailedTrees(trees) {
     treesGroup.add(trunkInst);
   }
 
-  // 2. Detailed South Florida Royal Palms (Curved trunk + 7 arching frond blades!)
   if (palms.length > 0) {
     const pTrunkGeom = new THREE.CylinderGeometry(0.22, 0.42, 7.8, 6);
     pTrunkGeom.translate(0, 3.9, 0);
-    const pTrunkMat = new THREE.MeshLambertMaterial({ color: 0x9b8e7a });
-    const pTrunkInst = new THREE.InstancedMesh(pTrunkGeom, pTrunkMat, palms.length);
+    const pTrunkInst = new THREE.InstancedMesh(
+      pTrunkGeom,
+      new THREE.MeshLambertMaterial({ color: 0x9b8e7a }),
+      palms.length
+    );
     pTrunkInst.castShadow = true;
 
-    // Build a single merged 7-frond arching palm crown geometry
     const frondCount = 7;
     const frondMeshes = [];
     const frondShape = new THREE.Shape();
@@ -409,21 +468,15 @@ function buildDetailedTrees(trees) {
     frondShape.quadraticCurveTo(-0.42, 1.4, 0, 0);
 
     const singleFrond = new THREE.ShapeGeometry(frondShape, 5);
-    // Curve the frond gracefully downward along its length
     const pos = singleFrond.attributes.position;
     for (let k = 0; k < pos.count; k++) {
       const fy = pos.getY(k);
-      const bendZ = -0.18 * fy * fy;
-      pos.setZ(k, bendZ);
+      pos.setZ(k, -0.18 * fy * fy);
     }
     singleFrond.rotateX(-Math.PI / 2 + 0.35);
     singleFrond.computeVertexNormals();
 
-    const frondMat = new THREE.MeshLambertMaterial({
-      color: 0x6ea347,
-      side: THREE.DoubleSide
-    });
-
+    const frondMat = new THREE.MeshLambertMaterial({ color: 0x6ea347, side: THREE.DoubleSide });
     for (let f = 0; f < frondCount; f++) {
       const fg = singleFrond.clone();
       fg.rotateY((f / frondCount) * Math.PI * 2);
@@ -433,7 +486,6 @@ function buildDetailedTrees(trees) {
       frondMeshes.push(fInst);
     }
 
-    // Center palm heart cluster
     const heartGeom = new THREE.DodecahedronGeometry(0.75, 0);
     heartGeom.translate(0, 7.8, 0);
     const heartInst = new THREE.InstancedMesh(
@@ -455,7 +507,6 @@ function buildDetailedTrees(trees) {
     pTrunkInst.instanceMatrix.needsUpdate = true;
     heartInst.instanceMatrix.needsUpdate = true;
     for (const fm of frondMeshes) fm.instanceMatrix.needsUpdate = true;
-
     treesGroup.add(pTrunkInst, heartInst, ...frondMeshes);
   }
 
@@ -463,22 +514,35 @@ function buildDetailedTrees(trees) {
 }
 
 /* --------------------------------------------------------------------------
-   Minimal Clean Text-Only Landmark Labels (No Background Box)
+   Complete 26 Clean Text-Only Labels + Highlighted Student Spots
    -------------------------------------------------------------------------- */
 function setupLandmarks(landmarks) {
   const select = document.getElementById('landmark-select');
+  select.innerHTML = '<option value="">Fly to building or highlight…</option>';
   markersLayer.innerHTML = '';
   labelItems = [];
+
+  const hiGroup = document.createElement('optgroup');
+  hiGroup.label = '★ Student Highlights & Lounges';
+  const allGroup = document.createElement('optgroup');
+  allGroup.label = 'Campus Buildings & Lakes';
 
   landmarks.forEach((lm, idx) => {
     const opt = document.createElement('option');
     opt.value = String(idx);
-    opt.textContent = `${lm.id} · ${lm.name}`;
-    select.appendChild(opt);
+    opt.textContent = lm.type === 'highlight' ? `★ ${lm.id} · ${lm.name}` : `${lm.id} · ${lm.name}`;
+    if (lm.type === 'highlight') hiGroup.appendChild(opt);
+    else allGroup.appendChild(opt);
 
     const el = document.createElement('div');
     el.className = `campus-label${lm.type === 'bc' ? '' : ` ${lm.type}`}`;
-    el.textContent = lm.type === 'water' ? lm.name : `${lm.id} ${lm.name}`;
+    if (lm.type === 'highlight') {
+      el.textContent = `★ ${lm.id === 'Q' ? '' : lm.id + ' '}${lm.name}`;
+    } else if (lm.type === 'water' || lm.type === 'rec') {
+      el.textContent = lm.name;
+    } else {
+      el.textContent = `${lm.id} ${lm.name}`;
+    }
 
     el.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -488,9 +552,12 @@ function setupLandmarks(landmarks) {
     markersLayer.appendChild(el);
     labelItems.push({
       el,
-      pos: new THREE.Vector3(lm.x, lm.type === 'water' ? 2 : 21, lm.z)
+      pos: new THREE.Vector3(lm.x, (lm.type === 'water' || lm.type === 'rec') ? 2 : 20, lm.z)
     });
   });
+
+  select.appendChild(hiGroup);
+  select.appendChild(allGroup);
 
   select.addEventListener('change', (e) => {
     if (e.target.value === '') return;
@@ -506,8 +573,8 @@ function setupLandmarks(landmarks) {
 
 function focusLandmark(lm) {
   anim.target.set(lm.x, 0, lm.z);
-  anim.zoom = 2.25;
-  document.getElementById('zoom-slider').value = 225;
+  anim.zoom = 2.3;
+  document.getElementById('zoom-slider').value = 230;
   document.getElementById('zoom-val').textContent = '2.3×';
   showInspector(lm.name, lm.desc);
 }
@@ -798,7 +865,6 @@ async function init() {
       3000
     );
 
-    // Bright, airy Isometric SF daylight (zero muddy darkness!)
     const hemi = new THREE.HemisphereLight(0xf6fbff, 0x9ab57c, 1.55);
     scene.add(hemi);
 
@@ -813,7 +879,7 @@ async function init() {
     scene.add(sunLight);
     updateSunLight(state.sunAngle);
 
-    loaderText.textContent = 'Loading 4096px Isometric SF ground & 275 real buildings…';
+    loaderText.textContent = 'Loading color-accurate buildings, parked cars & 3D trees…';
     const [dataRes, groundTex] = await Promise.all([
       fetch('./data/campus_data.json').then((r) => r.json()),
       new THREE.TextureLoader().loadAsync('./assets/iso_sf_ground.jpg')
@@ -832,6 +898,7 @@ async function init() {
     scene.add(groundMesh);
 
     buildBuildings(sceneData.buildings);
+    buildParkedCars(sceneData.cars);
     buildDetailedTrees(sceneData.trees);
     setupLandmarks(sceneData.landmarks);
 

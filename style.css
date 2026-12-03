@@ -476,6 +476,11 @@ input[type='range'] {
   z-index: 12;
 }
 
+.campus-label.highlight {
+  color: #8c4a08;
+  font-size: 11px;
+}
+
 .campus-label.fau {
   color: #7c1d2b;
 }
@@ -483,6 +488,10 @@ input[type='range'] {
 .campus-label.water {
   color: #1a4b5e;
   font-style: italic;
+}
+
+.campus-label.rec {
+  color: #255c2e;
 }
 
 @media (max-width: 640px) {
