@@ -694,56 +694,149 @@ function pickBuilding(clientX, clientY) {
 /* --------------------------------------------------------------------------
    Pointer Interaction & HUD Controls
    -------------------------------------------------------------------------- */
+function clampTarget() {
+  const maxX = (sceneData?.meta.widthMeters || 1400) * 0.42;
+  const maxZ = (sceneData?.meta.depthMeters || 1300) * 0.42;
+  anim.target.x = THREE.MathUtils.clamp(anim.target.x, -maxX, maxX);
+  anim.target.z = THREE.MathUtils.clamp(anim.target.z, -maxZ, maxZ);
+}
+
+function screenDeltaToGround(dx, dy, zoomVal) {
+  const upp = frustumSize / (window.innerHeight * zoomVal);
+  const az = THREE.MathUtils.degToRad(state.azimuth);
+  const sinEl = Math.max(0.35, Math.sin(THREE.MathUtils.degToRad(state.elevation)));
+  return {
+    gx: (dx * Math.cos(az) + (dy / sinEl) * Math.sin(az)) * upp,
+    gz: (-dx * Math.sin(az) + (dy / sinEl) * Math.cos(az)) * upp
+  };
+}
+
+function zoomTowardScreenPoint(clientX, clientY, zoomFactor) {
+  const oldZoom = anim.zoom;
+  const newZoom = THREE.MathUtils.clamp(oldZoom * zoomFactor, 0.5, 5.0);
+  if (Math.abs(newZoom - oldZoom) < 1e-5) return;
+
+  // Keep the world point under (clientX, clientY) anchored while zooming
+  const offsetX = clientX - window.innerWidth * 0.5;
+  const offsetY = clientY - window.innerHeight * 0.5;
+  const before = screenDeltaToGround(offsetX, offsetY, oldZoom);
+  const after = screenDeltaToGround(offsetX, offsetY, newZoom);
+
+  anim.zoom = newZoom;
+  anim.target.x += before.gx - after.gx;
+  anim.target.z += before.gz - after.gz;
+  clampTarget();
+
+  document.getElementById('zoom-slider').value = Math.round(anim.zoom * 100);
+  document.getElementById('zoom-val').textContent = `${anim.zoom.toFixed(1)}×`;
+}
+
 function bindInteractions() {
-  let dragging = false, mode = 'pan', sx = 0, sy = 0, moved = 0;
+  const activePointers = new Map(); // pointerId -> { x, y }
+  let dragMode = 'pan';
+  let moved = 0;
+  let wasPinching = false;
+  let prevPinchDist = 0;
+  let prevPinchMid = null;
 
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
   canvas.addEventListener('pointerdown', (e) => {
-    dragging = true;
-    mode = (e.button === 2 || e.shiftKey) ? 'rotate' : 'pan';
-    sx = e.clientX; sy = e.clientY; moved = 0;
     canvas.setPointerCapture(e.pointerId);
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (activePointers.size === 1) {
+      dragMode = (e.button === 2 || e.shiftKey) ? 'rotate' : 'pan';
+      moved = 0;
+      wasPinching = false;
+    } else if (activePointers.size === 2) {
+      wasPinching = true;
+      const pts = Array.from(activePointers.values());
+      prevPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      prevPinchMid = {
+        x: (pts[0].x + pts[1].x) * 0.5,
+        y: (pts[0].y + pts[1].y) * 0.5
+      };
+    }
   });
 
   canvas.addEventListener('pointermove', (e) => {
-    if (!dragging) return;
-    const dx = e.clientX - sx, dy = e.clientY - sy;
-    sx = e.clientX; sy = e.clientY;
+    if (!activePointers.has(e.pointerId)) return;
+    const prev = activePointers.get(e.pointerId);
+    const dx = e.clientX - prev.x;
+    const dy = e.clientY - prev.y;
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     moved += Math.hypot(dx, dy);
 
-    if (mode === 'rotate') {
-      anim.azimuth -= dx * 0.35;
-      anim.elevation = THREE.MathUtils.clamp(anim.elevation + dy * 0.22, 22, 68);
-      document.getElementById('tilt-slider').value = Math.round(anim.elevation);
-      document.getElementById('tilt-val').textContent = `${Math.round(anim.elevation)}°`;
-      syncAngleButtons(anim.azimuth);
-    } else {
-      const upp = frustumSize / (window.innerHeight * state.zoom);
-      const az = THREE.MathUtils.degToRad(state.azimuth);
-      const sinEl = Math.max(0.35, Math.sin(THREE.MathUtils.degToRad(state.elevation)));
-      anim.target.x -= (dx * Math.cos(az) + (dy / sinEl) * Math.sin(az)) * upp;
-      anim.target.z -= (-dx * Math.sin(az) + (dy / sinEl) * Math.cos(az)) * upp;
+    if (activePointers.size === 2) {
+      // Silky-smooth two-finger pinch-to-zoom + simultaneous pan
+      const pts = Array.from(activePointers.values());
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      const mid = {
+        x: (pts[0].x + pts[1].x) * 0.5,
+        y: (pts[0].y + pts[1].y) * 0.5
+      };
 
-      const maxX = (sceneData?.meta.widthMeters || 1400) * 0.42;
-      const maxZ = (sceneData?.meta.depthMeters || 1300) * 0.42;
-      anim.target.x = THREE.MathUtils.clamp(anim.target.x, -maxX, maxX);
-      anim.target.z = THREE.MathUtils.clamp(anim.target.z, -maxZ, maxZ);
+      if (prevPinchMid) {
+        const mdx = mid.x - prevPinchMid.x;
+        const mdy = mid.y - prevPinchMid.y;
+        const g = screenDeltaToGround(mdx, mdy, state.zoom);
+        anim.target.x -= g.gx;
+        anim.target.z -= g.gz;
+        clampTarget();
+      }
+
+      if (prevPinchDist > 8 && dist > 8) {
+        zoomTowardScreenPoint(mid.x, mid.y, dist / prevPinchDist);
+      }
+
+      prevPinchDist = dist;
+      prevPinchMid = mid;
+      return;
+    }
+
+    if (activePointers.size === 1 && !wasPinching) {
+      if (dragMode === 'rotate') {
+        anim.azimuth -= dx * 0.35;
+        anim.elevation = THREE.MathUtils.clamp(anim.elevation + dy * 0.22, 22, 68);
+        document.getElementById('tilt-slider').value = Math.round(anim.elevation);
+        document.getElementById('tilt-val').textContent = `${Math.round(anim.elevation)}°`;
+        syncAngleButtons(anim.azimuth);
+      } else {
+        const g = screenDeltaToGround(dx, dy, state.zoom);
+        anim.target.x -= g.gx;
+        anim.target.z -= g.gz;
+        clampTarget();
+      }
     }
   });
 
-  canvas.addEventListener('pointerup', (e) => {
-    if (dragging && moved < 5 && e.button === 0) {
+  const endPointer = (e) => {
+    if (activePointers.size === 1 && !wasPinching && moved < 6 && e.button === 0) {
       pickBuilding(e.clientX, e.clientY);
     }
-    dragging = false;
-  });
+    activePointers.delete(e.pointerId);
+    if (activePointers.size < 2) {
+      prevPinchDist = 0;
+      prevPinchMid = null;
+    }
+    if (activePointers.size === 0) {
+      wasPinching = false;
+    }
+  };
 
+  canvas.addEventListener('pointerup', endPointer);
+  canvas.addEventListener('pointercancel', endPointer);
+
+  // Proportional, cursor-anchored wheel & trackpad pinch zoom
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
-    anim.zoom = THREE.MathUtils.clamp(anim.zoom * (e.deltaY > 0 ? 0.9 : 1.12), 0.55, 4.2);
-    document.getElementById('zoom-slider').value = Math.round(anim.zoom * 100);
-    document.getElementById('zoom-val').textContent = `${anim.zoom.toFixed(1)}×`;
+    let delta = e.deltaY;
+    if (e.deltaMode === 1) delta *= 24;      // line mode
+    else if (e.deltaMode === 2) delta *= 300; // page mode
+    delta = THREE.MathUtils.clamp(delta, -140, 140);
+    const sensitivity = e.ctrlKey ? 0.008 : 0.0022;
+    zoomTowardScreenPoint(e.clientX, e.clientY, Math.exp(-delta * sensitivity));
   }, { passive: false });
 
   document.getElementById('outline-slider').addEventListener('input', (e) => updateOutline(Number(e.target.value)));
@@ -914,10 +1007,12 @@ async function init() {
 
     function animate() {
       requestAnimationFrame(animate);
-      state.target.lerp(anim.target, 0.14);
-      state.azimuth += (anim.azimuth - state.azimuth) * 0.14;
-      state.elevation += (anim.elevation - state.elevation) * 0.14;
-      state.zoom += (anim.zoom - state.zoom) * 0.16;
+      state.target.lerp(anim.target, 0.2);
+      state.azimuth += (anim.azimuth - state.azimuth) * 0.16;
+      state.elevation += (anim.elevation - state.elevation) * 0.16;
+      state.zoom = Math.exp(
+        Math.log(state.zoom) + (Math.log(anim.zoom) - Math.log(state.zoom)) * 0.24
+      );
 
       updateCamera();
       updateLabels();
