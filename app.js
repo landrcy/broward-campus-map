@@ -1,313 +1,529 @@
+import * as THREE from 'three';
+
 /* ==========================================================================
-   Broward College — Real Aerial Scan Isometric 3D Campus Map
-   Uses real Esri World Imagery + OpenFreeMap (OpenStreetMap) 3D buildings
-   with orthographic-style isometric projection & real-time ink outline filter
+   Broward College — True Orthographic 3D Isometric Campus Engine (Three.js)
+   - Real Esri World Imagery stitched aerial ground (pixel-aligned in Mercator)
+   - Exact OpenStreetMap building footprints with accurate per-building heights
+   - Procedural architectural window/brick/garage facades + rooftop HVAC/domes
+   - Real-location 3D live oaks & royal palms sampled from satellite canopy
+   - Crisp geometry ink outlines + optional subtle SVG edge-outline filter
    ========================================================================== */
 
-const CAMPUSES = {
-  central: {
-    name: 'A. Hugh Adams Central Campus',
-    address: '3501 SW Davie Rd, Davie, FL 33314',
-    center: [-80.2350, 26.0806],
-    zoom: 16.45,
-    pitch: 56,
-    bearing: -45,
-    landmarks: [
-      { id: '17', name: 'University / College Library', coords: [-80.23546, 26.07980], type: 'bc', desc: 'Building 17 · Joint Broward College & FAU Library' },
-      { id: '16', name: 'Buehler Planetarium', coords: [-80.23450, 26.07978], type: 'bc', desc: 'Building 16 · Observatory & Planetarium Dome' },
-      { id: '15', name: 'Science Rotunda', coords: [-80.23482, 26.08045], type: 'bc', desc: 'Building 15 · Circular Science Lecture Hall' },
-      { id: '4', name: 'Bailey Hall', coords: [-80.23640, 26.07849], type: 'bc', desc: 'Building 4 · Performing Arts & Concert Hall' },
-      { id: '8', name: 'Health Science Simulation', coords: [-80.23675, 26.08068], type: 'bc', desc: 'Building 8 · Nursing & Health Sciences' },
-      { id: '19', name: 'Student Affairs Center', coords: [-80.23355, 26.07932], type: 'bc', desc: 'Building 19 · Admissions, Bookstore & Student Life' },
-      { id: '108', name: 'Parking Garage', coords: [-80.23785, 26.07935], type: 'bc', desc: 'Building 108 · Multi-Level Parking along College Ave' },
-      { id: '49', name: 'FAU Liberal Arts', coords: [-80.23537, 26.08165], type: 'fau', desc: 'Building 49 · Florida Atlantic University Davie' },
-      { id: '52', name: 'FAU Education & Science', coords: [-80.23409, 26.08198], type: 'fau', desc: 'Building 52 · FAU Davie Science & Classrooms' },
-      { id: '54', name: 'FAU Student Union', coords: [-80.23576, 26.08257], type: 'fau', desc: 'Building 54 · Student Union & Dining' },
-      { id: '21', name: 'Institute for Public Safety', coords: [-80.23145, 26.08150], type: 'bc', desc: 'Buildings 21 & 22 · Law Enforcement & Driving Track' },
-      { id: 'ML', name: 'Memorial Lake', coords: [-80.23110, 26.08015], type: 'water', desc: 'Scenic Campus Lake along Seahawk Lane' },
-      { id: 'RP', name: 'Reflection Pond', coords: [-80.23830, 26.07775], type: 'water', desc: 'Southwest Campus Pond along College Ave' },
-      { id: 'WH', name: 'Wetlands Habitat', coords: [-80.23360, 26.08420], type: 'water', desc: 'Northern Natural Wetlands Lake & Island' },
-      { id: 'AT', name: 'Baseball & Tennis', coords: [-80.23730, 26.08415], type: 'rec', desc: 'Intramural Baseball Field & Tennis Courts' }
-    ]
-  },
-  north: {
-    name: 'North Campus',
-    address: '1000 Coconut Creek Blvd, Coconut Creek, FL 33066',
-    center: [-80.1736, 26.2410],
-    zoom: 16.3,
-    pitch: 56,
-    bearing: -45,
-    landmarks: [
-      { id: '62', name: 'North Regional Library', coords: [-80.1730, 26.2403], type: 'bc', desc: 'Building 62 · Broward County / BC Library' },
-      { id: '46', name: 'Student Services', coords: [-80.1743, 26.2412], type: 'bc', desc: 'Building 46 · Admissions & Advising' },
-      { id: '60', name: 'Omni Auditorium', coords: [-80.1726, 26.2418], type: 'bc', desc: 'Building 60 · Performing Arts Auditorium' }
-    ]
-  },
-  south: {
-    name: 'Judson A. Samuels South Campus',
-    address: '7200 Pines Blvd, Pembroke Pines, FL 33024',
-    center: [-80.2352, 26.0069],
-    zoom: 16.4,
-    pitch: 56,
-    bearing: -45,
-    landmarks: [
-      { id: '68', name: 'Student Services', coords: [-80.2348, 26.0074], type: 'bc', desc: 'Building 68 · Admissions & Advising' },
-      { id: '81', name: 'South Regional Library', coords: [-80.2357, 26.0063], type: 'bc', desc: 'Building 81 · Joint Regional Library' },
-      { id: '66', name: 'Science & Aviation', coords: [-80.2341, 26.0066], type: 'bc', desc: 'Building 66 · Academic & Science Labs' }
-    ]
-  }
-};
+const canvas = document.getElementById('scene-canvas');
+const markersLayer = document.getElementById('markers-layer');
+const loaderEl = document.getElementById('loader');
+const loaderText = document.getElementById('loader-text');
 
 const state = {
-  campus: 'central',
-  mode: 'iso-outline',
-  outlineStrength: 42,
-  show3D: true,
+  target: new THREE.Vector3(-45, 0, -25), // Campus core center offset
+  azimuth: 45,       // Classic diagonal isometric angle (degrees)
+  elevation: 36,     // Classic isometric tilt (degrees)
+  zoom: 1.15,        // Orthographic zoom factor
+  outlineStrength: 45,
+  sunAngle: 135,
+  showTrees: true,
   showPins: true,
-  trueIso: true,
+  shadows: true,
   uiHidden: false
 };
 
-let map;
-let activeMarkers = [];
-let activePopup = null;
+// Smooth animation targets
+const anim = {
+  target: state.target.clone(),
+  azimuth: state.azimuth,
+  elevation: state.elevation,
+  zoom: state.zoom
+};
+
+let renderer, scene, camera, sunLight;
+let sceneData = null;
+let frustumSize = 620;
+
+const buildingMeshes = [];
+const outlineMaterials = [];
+let treesGroup = null;
+let markerItems = [];
+let selectedMesh = null;
+let selectedOrigEmissive = null;
 
 /* --------------------------------------------------------------------------
-   Build MapLibre Style combining OpenFreeMap Vector Tiles + Esri Satellite
+   Procedural Realistic Architectural Facade Textures
    -------------------------------------------------------------------------- */
-async function buildStyle() {
-  const res = await fetch('https://tiles.openfreemap.org/styles/liberty');
-  if (!res.ok) throw new Error('Failed to load OpenFreeMap base style');
-  const style = await res.json();
+function makeFacadeTexture(kind) {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
 
-  // Add real ultra-high-res Esri World Imagery satellite source
-  style.sources['esri-satellite'] = {
-    type: 'raster',
-    tiles: [
-      'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
-    ],
-    tileSize: 256,
-    maxzoom: 19,
-    attribution: 'Esri, Maxar, Earthstar Geographics'
-  };
-
-  // Remove default generic 3D building layer so we can replace it with our
-  // realistic architectural isometric extrusion + crisp ink outline layers
-  style.layers = style.layers.filter(
-    (l) => l.id !== 'building-3d' && l.id !== 'building'
-  );
-
-  // Find first symbol/label layer so satellite sits underneath labels & 3D buildings
-  const firstSymbolIndex = style.layers.findIndex((l) => l.type === 'symbol');
-  const insertAt = firstSymbolIndex === -1 ? style.layers.length : firstSymbolIndex;
-
-  // Real satellite aerial scan layer
-  const satelliteLayer = {
-    id: 'real-satellite-scan',
-    type: 'raster',
-    source: 'esri-satellite',
-    paint: {
-      'raster-opacity': 1,
-      'raster-saturation': 0.08,
-      'raster-contrast': 0.06,
-      'raster-brightness-min': 0.02,
-      'raster-fade-duration': 200
+  if (kind === 'campus_modern') {
+    // Pale limestone concrete + reflective dark blue-slate window ribbons
+    ctx.fillStyle = '#ddd7cb';
+    ctx.fillRect(0, 0, 256, 256);
+    const floors = 4;
+    const fh = 256 / floors;
+    for (let f = 0; f < floors; f++) {
+      const y = f * fh;
+      // Floor slab shadow line
+      ctx.fillStyle = '#c4bdb0';
+      ctx.fillRect(0, y, 256, 5);
+      // Window ribbon
+      const grad = ctx.createLinearGradient(0, y + 14, 0, y + fh - 12);
+      grad.addColorStop(0, '#465e73');
+      grad.addColorStop(0.55, '#5a768d');
+      grad.addColorStop(1, '#374c5e');
+      ctx.fillStyle = grad;
+      ctx.fillRect(6, y + 14, 244, fh - 24);
+      // Vertical concrete piers & mullions
+      ctx.fillStyle = '#d7d1c4';
+      for (let x = 0; x < 256; x += 64) {
+        ctx.fillRect(x, y, 10, fh);
+      }
+      ctx.fillStyle = '#2d3d4a';
+      for (let x = 32; x < 256; x += 32) {
+        ctx.fillRect(x, y + 14, 2, fh - 24);
+      }
     }
-  };
-
-  // Subtle dark shoreline outline on water bodies for crisp map readability
-  const waterOutlineLayer = {
-    id: 'iso-water-outline',
-    type: 'line',
-    source: 'openmaptiles',
-    'source-layer': 'water',
-    minzoom: 13,
-    paint: {
-      'line-color': '#1b3142',
-      'line-width': ['interpolate', ['linear'], ['zoom'], 14, 0.8, 17, 1.5],
-      'line-opacity': 0.45
+  } else if (kind === 'fau_brick') {
+    // Warm FAU terracotta brick + cream spandrels + dark architectural glass
+    ctx.fillStyle = '#b9785d';
+    ctx.fillRect(0, 0, 256, 256);
+    // Subtle brick texture bands
+    ctx.fillStyle = 'rgba(90, 42, 26, 0.14)';
+    for (let y = 0; y < 256; y += 8) {
+      ctx.fillRect(0, y, 256, 2);
     }
-  };
-
-  // Crisp subtle building footprint outline (grounds every 3D building!)
-  const buildingOutlineLayer = {
-    id: 'iso-building-outline',
-    type: 'line',
-    source: 'openmaptiles',
-    'source-layer': 'building',
-    minzoom: 13,
-    paint: {
-      'line-color': '#181f26',
-      'line-width': ['interpolate', ['linear'], ['zoom'], 14, 0.8, 17, 1.6],
-      'line-opacity': 0.65
+    const floors = 4;
+    const fh = 256 / floors;
+    for (let f = 0; f < floors; f++) {
+      const y = f * fh;
+      ctx.fillStyle = '#dfd8ca';
+      ctx.fillRect(0, y, 256, 8);
+      for (let x = 14; x < 248; x += 52) {
+        ctx.fillStyle = '#334756';
+        ctx.fillRect(x, y + 15, 36, fh - 25);
+        ctx.fillStyle = '#536e82';
+        ctx.fillRect(x + 2, y + 17, 15, fh - 29);
+      }
     }
-  };
-
-  // Realistic 3D extruded buildings from real OpenStreetMap footprints
-  const building3DLayer = {
-    id: 'iso-buildings-3d',
-    type: 'fill-extrusion',
-    source: 'openmaptiles',
-    'source-layer': 'building',
-    minzoom: 13.5,
-    filter: ['!', ['has', 'hide_3d']],
-    paint: {
-      'fill-extrusion-color': [
-        'interpolate',
-        ['linear'],
-        ['coalesce', ['get', 'render_height'], 8],
-        0, '#dcd5c7',
-        6, '#d6cfc1',
-        12, '#cfc9be',
-        20, '#c8ccd0',
-        35, '#bcc4cc'
-      ],
-      'fill-extrusion-height': [
-        'interpolate',
-        ['linear'],
-        ['zoom'],
-        13.5, 0,
-        14.2, ['max', ['coalesce', ['get', 'render_height'], 7], 5.5]
-      ],
-      'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
-      'fill-extrusion-opacity': 0.78,
-      'fill-extrusion-vertical-gradient': true
+  } else if (kind === 'campus_warm') {
+    // South Florida warm sand/cream stucco + neat recessed windows
+    ctx.fillStyle = '#e3dac8';
+    ctx.fillRect(0, 0, 256, 256);
+    const floors = 4;
+    const fh = 256 / floors;
+    for (let f = 0; f < floors; f++) {
+      const y = f * fh;
+      ctx.fillStyle = '#cfc5b2';
+      ctx.fillRect(0, y, 256, 4);
+      for (let x = 14; x < 248; x += 44) {
+        ctx.fillStyle = '#475c6c';
+        ctx.fillRect(x, y + 16, 28, fh - 28);
+        ctx.fillStyle = '#688296';
+        ctx.fillRect(x + 2, y + 18, 12, fh - 32);
+      }
     }
-  };
-
-  // Subtle top-rim highlight/roofline layer for realistic architectural depth
-  const buildingRoofCapLayer = {
-    id: 'iso-buildings-roof-edge',
-    type: 'fill-extrusion',
-    source: 'openmaptiles',
-    'source-layer': 'building',
-    minzoom: 14.5,
-    filter: ['!', ['has', 'hide_3d']],
-    paint: {
-      'fill-extrusion-color': '#2b333b',
-      'fill-extrusion-height': ['+', ['max', ['coalesce', ['get', 'render_height'], 7], 5.5], 0.35],
-      'fill-extrusion-base': ['max', ['coalesce', ['get', 'render_height'], 7], 5.5],
-      'fill-extrusion-opacity': 0.55
+  } else if (kind === 'garage') {
+    // Multi-level open concrete parking garage decks
+    ctx.fillStyle = '#d4d1c9';
+    ctx.fillRect(0, 0, 256, 256);
+    const decks = 5;
+    const dh = 256 / decks;
+    for (let d = 0; d < decks; d++) {
+      const y = d * dh;
+      // Shadowed open parking bay
+      ctx.fillStyle = '#434a52';
+      ctx.fillRect(0, y + 16, 256, dh - 20);
+      // Bright concrete parapet wall
+      ctx.fillStyle = '#dcd9d1';
+      ctx.fillRect(0, y, 256, 17);
+      ctx.fillStyle = '#b7b3aa';
+      ctx.fillRect(0, y + 15, 256, 3);
+      // Vertical concrete columns
+      ctx.fillStyle = '#cbc7be';
+      for (let x = 0; x < 256; x += 64) {
+        ctx.fillRect(x, y, 11, dh);
+      }
     }
+  } else if (kind === 'residential') {
+    // Warm Florida residential cream/peach stucco with small windows
+    ctx.fillStyle = '#eae1d0';
+    ctx.fillRect(0, 0, 256, 256);
+    const floors = 2;
+    const fh = 256 / floors;
+    for (let f = 0; f < floors; f++) {
+      const y = f * fh;
+      for (let x = 24; x < 240; x += 68) {
+        ctx.fillStyle = '#f8f5ee';
+        ctx.fillRect(x - 3, y + 32, 34, 46);
+        ctx.fillStyle = '#4d6170';
+        ctx.fillRect(x, y + 35, 28, 40);
+        ctx.fillStyle = '#e6dfd2';
+        ctx.fillRect(x + 13, y + 35, 2, 40);
+        ctx.fillRect(x, y + 54, 28, 2);
+      }
+    }
+  } else if (kind === 'apartment') {
+    // Modern Florida multi-family stucco & balconies
+    ctx.fillStyle = '#e5dccb';
+    ctx.fillRect(0, 0, 256, 256);
+    const floors = 4;
+    const fh = 256 / floors;
+    for (let f = 0; f < floors; f++) {
+      const y = f * fh;
+      ctx.fillStyle = '#d1c7b6';
+      ctx.fillRect(0, y, 256, 5);
+      for (let x = 16; x < 244; x += 60) {
+        ctx.fillStyle = '#4e6170';
+        ctx.fillRect(x, y + 14, 38, fh - 22);
+        ctx.fillStyle = '#c4bab0';
+        ctx.fillRect(x - 2, y + fh - 16, 42, 6);
+      }
+    }
+  } else {
+    // Commercial / retail concrete
+    ctx.fillStyle = '#dedad0';
+    ctx.fillRect(0, 0, 256, 256);
+    ctx.fillStyle = '#445868';
+    ctx.fillRect(14, 150, 228, 86);
+    ctx.fillStyle = '#c9c4b8';
+    for (let x = 14; x < 242; x += 46) {
+      ctx.fillRect(x, 150, 6, 86);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+
+  // Physical scale: ~14m horizontally, ~14m vertically per 256px repeat
+  if (kind === 'residential') {
+    tex.repeat.set(1 / 12, 1 / 7.5);
+  } else if (kind === 'garage') {
+    tex.repeat.set(1 / 16, 1 / 16.5);
+  } else {
+    tex.repeat.set(1 / 14, 1 / 14.5);
+  }
+  return tex;
+}
+
+/* --------------------------------------------------------------------------
+   Build 3D Buildings with Accurate Heights, Roofs, HVAC Units & Ink Outlines
+   -------------------------------------------------------------------------- */
+function buildBuildings(buildings) {
+  const wallMaterials = {
+    campus_modern: new THREE.MeshLambertMaterial({ map: makeFacadeTexture('campus_modern') }),
+    campus_warm: new THREE.MeshLambertMaterial({ map: makeFacadeTexture('campus_warm') }),
+    fau_brick: new THREE.MeshLambertMaterial({ map: makeFacadeTexture('fau_brick') }),
+    garage: new THREE.MeshLambertMaterial({ map: makeFacadeTexture('garage') }),
+    residential: new THREE.MeshLambertMaterial({ map: makeFacadeTexture('residential') }),
+    apartment: new THREE.MeshLambertMaterial({ map: makeFacadeTexture('apartment') }),
+    commercial: new THREE.MeshLambertMaterial({ map: makeFacadeTexture('commercial') })
   };
 
-  style.layers.splice(
-    insertAt,
-    0,
-    satelliteLayer,
-    waterOutlineLayer,
-    buildingOutlineLayer,
-    building3DLayer,
-    buildingRoofCapLayer
-  );
+  const roofPalette = {
+    flat_light: new THREE.MeshLambertMaterial({ color: 0xd5d2c9 }),
+    flat_warm: new THREE.MeshLambertMaterial({ color: 0xcdc6b9 }),
+    flat_cool: new THREE.MeshLambertMaterial({ color: 0xc4c9cc }),
+    garage_deck: new THREE.MeshLambertMaterial({ color: 0xc2c0b9 }),
+    terracotta_1: new THREE.MeshLambertMaterial({ color: 0xb96c4d }),
+    terracotta_2: new THREE.MeshLambertMaterial({ color: 0xa86047 }),
+    shingle_brown: new THREE.MeshLambertMaterial({ color: 0x8b6e5a }),
+    shingle_slate: new THREE.MeshLambertMaterial({ color: 0x6f767c }),
+    dome_white: new THREE.MeshLambertMaterial({ color: 0xefede7 }),
+    hvac: new THREE.MeshLambertMaterial({ color: 0xbab7ae })
+  };
 
-  // Soften noisy POI icons over satellite so the campus looks clean
-  style.layers.forEach((layer) => {
-    if (layer.type === 'symbol' && layer.id.includes('poi')) {
-      layer.layout = layer.layout || {};
-      layer.layout.visibility = 'none';
+  const edgeMat = new THREE.LineBasicMaterial({
+    color: 0x1b2228,
+    transparent: true,
+    opacity: 0.62
+  });
+  outlineMaterials.push(edgeMat);
+
+  const hvacEdgeMat = new THREE.LineBasicMaterial({
+    color: 0x2a323a,
+    transparent: true,
+    opacity: 0.45
+  });
+  outlineMaterials.push(hvacEdgeMat);
+
+  const buildingsGroup = new THREE.Group();
+  const resRoofs = [
+    roofPalette.terracotta_1,
+    roofPalette.terracotta_2,
+    roofPalette.shingle_brown,
+    roofPalette.shingle_slate
+  ];
+
+  // Shared geometries for rooftop mechanical details
+  const hvacGeom = new THREE.BoxGeometry(1, 1, 1);
+
+  buildings.forEach((b, idx) => {
+    const pts = b.p;
+    if (!pts || pts.length < 3) return;
+
+    const shape = new THREE.Shape();
+    shape.moveTo(pts[0][0], -pts[0][1]);
+    for (let i = 1; i < pts.length; i++) {
+      shape.lineTo(pts[i][0], -pts[i][1]);
+    }
+    shape.closePath();
+
+    const h = b.h;
+    const isHipped = b.r === 'hipped';
+    const wallH = isHipped ? Math.max(h - 1.8, 3.0) : h;
+
+    const extrudeGeom = new THREE.ExtrudeGeometry(shape, {
+      depth: wallH,
+      bevelEnabled: false,
+      curveSegments: 2
+    });
+
+    const wallMat = (wallMaterials[b.s] || wallMaterials.campus_warm).clone();
+    let topMat = roofPalette.flat_light;
+    if (b.s === 'garage') topMat = roofPalette.garage_deck;
+    else if (b.s === 'fau_brick') topMat = roofPalette.flat_warm;
+    else if (b.s === 'campus_modern') topMat = roofPalette.flat_cool;
+    else if (isHipped) topMat = resRoofs[idx % resRoofs.length];
+
+    const mesh = new THREE.Mesh(extrudeGeom, [topMat, wallMat]);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.userData = {
+      name: b.n,
+      height: b.h,
+      area: b.a,
+      style: b.s,
+      center: b.c
+    };
+
+    // Crisp subtle dark architectural outline on every building
+    const edges = new THREE.EdgesGeometry(extrudeGeom, 24);
+    const line = new THREE.LineSegments(edges, edgeMat);
+    mesh.add(line);
+
+    buildingsGroup.add(mesh);
+    buildingMeshes.push(mesh);
+
+    // Compute footprint extents for roof caps, domes, and HVAC units
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (const [px, pz] of pts) {
+      if (px < minX) minX = px;
+      if (px > maxX) maxX = px;
+      if (pz < minZ) minZ = pz;
+      if (pz > maxZ) maxZ = pz;
+    }
+    const bw = maxX - minX;
+    const bd = maxZ - minZ;
+    const cx = b.c[0];
+    const cz = b.c[1];
+
+    if (isHipped && bw < 55 && bd < 55) {
+      // 3D hipped terracotta/shingle roof cap for Davie residential houses
+      const roofH = Math.min(2.6, Math.max(1.4, Math.min(bw, bd) * 0.17));
+      const hipGeom = new THREE.ExtrudeGeometry(shape, {
+        depth: 0.25,
+        bevelEnabled: true,
+        bevelThickness: roofH,
+        bevelSize: -Math.min(bw, bd) * 0.28,
+        bevelSegments: 1
+      });
+      const hipMat = resRoofs[idx % resRoofs.length];
+      const hipMesh = new THREE.Mesh(hipGeom, hipMat);
+      hipMesh.rotation.x = -Math.PI / 2;
+      hipMesh.position.y = wallH;
+      hipMesh.castShadow = true;
+      hipMesh.receiveShadow = true;
+
+      const hipEdges = new THREE.EdgesGeometry(hipGeom, 22);
+      hipMesh.add(new THREE.LineSegments(hipEdges, edgeMat));
+      buildingsGroup.add(hipMesh);
+    } else if (b.r === 'dome') {
+      // Buehler Planetarium iconic white observatory dome!
+      const radius = Math.min(bw, bd) * 0.36;
+      const domeGeom = new THREE.SphereGeometry(radius, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2);
+      const domeMesh = new THREE.Mesh(domeGeom, roofPalette.dome_white);
+      domeMesh.position.set(cx, wallH, cz);
+      domeMesh.castShadow = true;
+      domeMesh.receiveShadow = true;
+      domeMesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(domeGeom, 28), hvacEdgeMat));
+      buildingsGroup.add(domeMesh);
+    } else if (b.r === 'theater') {
+      // Bailey Hall stagehouse fly-tower
+      const flyW = bw * 0.36;
+      const flyD = bd * 0.38;
+      const flyH = 5.5;
+      const flyMesh = new THREE.Mesh(hvacGeom, roofPalette.flat_warm);
+      flyMesh.scale.set(flyW, flyH, flyD);
+      flyMesh.position.set(cx, wallH + flyH * 0.5, cz);
+      flyMesh.castShadow = true;
+      flyMesh.receiveShadow = true;
+      flyMesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(hvacGeom), edgeMat));
+      buildingsGroup.add(flyMesh);
+    } else if (b.a > 500 && b.s !== 'garage') {
+      // Realistic rooftop HVAC units & mechanical penthouses on larger campus/commercial roofs
+      const unitCount = b.a > 2400 ? 3 : 2;
+      for (let u = 0; u < unitCount; u++) {
+        const uw = Math.min(bw * 0.22, 7.5);
+        const ud = Math.min(bd * 0.18, 5.5);
+        const uh = u === 0 ? 2.1 : 1.3;
+        const offsetX = (u - (unitCount - 1) * 0.5) * Math.min(bw * 0.24, 11);
+        const offsetZ = (u % 2 === 0 ? -1 : 1) * Math.min(bd * 0.12, 4);
+        const unit = new THREE.Mesh(hvacGeom, roofPalette.hvac);
+        unit.scale.set(uw, uh, ud);
+        unit.position.set(cx + offsetX, wallH + uh * 0.5, cz + offsetZ);
+        unit.castShadow = true;
+        unit.receiveShadow = true;
+        unit.add(new THREE.LineSegments(new THREE.EdgesGeometry(hvacGeom), hvacEdgeMat));
+        buildingsGroup.add(unit);
+      }
     }
   });
 
-  return style;
+  scene.add(buildingsGroup);
 }
 
 /* --------------------------------------------------------------------------
-   SVG Real-Time Slight Outline Filter Control
+   Build Real Water Polygons (Subtle Specular Sheen + Crisp Shoreline)
    -------------------------------------------------------------------------- */
-function updateOutlineFilter(strength) {
-  state.outlineStrength = strength;
-  const mapEl = document.getElementById('map');
-  const mixAlpha = document.getElementById('outline-mix-alpha');
-  const edgeMatrix = document.getElementById('edge-strength-matrix');
-  const valLabel = document.getElementById('outline-val');
+function buildWater(waters) {
+  const waterMat = new THREE.MeshPhongMaterial({
+    color: 0x3b7ea1,
+    specular: 0x9bd2ea,
+    shininess: 35,
+    transparent: true,
+    opacity: 0.36
+  });
 
-  valLabel.textContent = `${strength}%`;
+  const shoreMat = new THREE.LineBasicMaterial({
+    color: 0x1b3446,
+    transparent: true,
+    opacity: 0.5
+  });
+  outlineMaterials.push(shoreMat);
 
-  if (strength <= 0) {
-    mapEl.classList.remove('has-outline');
-    return;
+  const group = new THREE.Group();
+
+  waters.forEach((pts) => {
+    if (pts.length < 3) return;
+    const shape = new THREE.Shape();
+    shape.moveTo(pts[0][0], -pts[0][1]);
+    for (let i = 1; i < pts.length; i++) {
+      shape.lineTo(pts[i][0], -pts[i][1]);
+    }
+    shape.closePath();
+
+    const geom = new THREE.ShapeGeometry(shape);
+    const mesh = new THREE.Mesh(geom, waterMat);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.y = 0.18;
+    group.add(mesh);
+
+    const linePts = pts.map(([x, z]) => new THREE.Vector3(x, 0.24, z));
+    linePts.push(linePts[0].clone());
+    const lineGeom = new THREE.BufferGeometry().setFromPoints(linePts);
+    group.add(new THREE.Line(lineGeom, shoreMat));
+  });
+
+  scene.add(group);
+}
+
+/* --------------------------------------------------------------------------
+   Build Real-Location 3D Live Oaks & South Florida Royal Palms (Instanced)
+   -------------------------------------------------------------------------- */
+function buildTrees(trees) {
+  treesGroup = new THREE.Group();
+
+  const oaks = trees.filter((t) => t[2] === 0);
+  const palms = trees.filter((t) => t[2] === 1);
+
+  const dummy = new THREE.Object3D();
+  const color = new THREE.Color();
+
+  // 1. Broadleaf South Florida Live Oaks
+  if (oaks.length > 0) {
+    const trunkGeom = new THREE.CylinderGeometry(0.42, 0.62, 3.2, 5);
+    trunkGeom.translate(0, 1.6, 0);
+    const trunkMat = new THREE.MeshLambertMaterial({ color: 0x624d3b });
+    const trunkInst = new THREE.InstancedMesh(trunkGeom, trunkMat, oaks.length);
+
+    const canopyGeom = new THREE.DodecahedronGeometry(3.2, 1);
+    canopyGeom.scale(1.12, 0.72, 1.12);
+    canopyGeom.translate(0, 4.4, 0);
+    const canopyMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    const canopyInst = new THREE.InstancedMesh(canopyGeom, canopyMat, oaks.length);
+    canopyInst.castShadow = true;
+    canopyInst.receiveShadow = true;
+
+    const greens = [0x4c7a3e, 0x568443, 0x3f6b35, 0x628c47, 0x48723a];
+
+    oaks.forEach(([x, z, , s], i) => {
+      dummy.position.set(x, 0, z);
+      dummy.rotation.set(0, (i * 1.618) % (Math.PI * 2), 0);
+      dummy.scale.set(s, s * (0.9 + (i % 3) * 0.1), s);
+      dummy.updateMatrix();
+      trunkInst.setMatrixAt(i, dummy.matrix);
+      canopyInst.setMatrixAt(i, dummy.matrix);
+
+      color.setHex(greens[i % greens.length]);
+      canopyInst.setColorAt(i, color);
+    });
+
+    trunkInst.instanceMatrix.needsUpdate = true;
+    canopyInst.instanceMatrix.needsUpdate = true;
+    canopyInst.instanceColor.needsUpdate = true;
+    treesGroup.add(trunkInst, canopyInst);
   }
 
-  mapEl.classList.add('has-outline');
+  // 2. Tropical South Florida Royal Palms
+  if (palms.length > 0) {
+    const palmTrunkGeom = new THREE.CylinderGeometry(0.24, 0.42, 7.6, 5);
+    palmTrunkGeom.translate(0, 3.8, 0);
+    const palmTrunkMat = new THREE.MeshLambertMaterial({ color: 0x8f8270 });
+    const palmTrunkInst = new THREE.InstancedMesh(palmTrunkGeom, palmTrunkMat, palms.length);
+    palmTrunkInst.castShadow = true;
 
-  // Map 0..100 slider to a tasteful realistic slight-outline range
-  const alpha = (strength / 100) * 0.85;
-  const gain = -(0.8 + (strength / 100) * 1.45);
-  mixAlpha.setAttribute('slope', alpha.toFixed(2));
-  edgeMatrix.setAttribute(
-    'values',
-    `${gain.toFixed(2)} 0 0 0 1  0 ${gain.toFixed(2)} 0 0 1  0 0 ${gain.toFixed(2)} 0 1  0 0 0 1 0`
-  );
-}
+    const crownGeom = new THREE.ConeGeometry(2.6, 2.2, 7);
+    crownGeom.rotateX(Math.PI);
+    crownGeom.translate(0, 7.8, 0);
+    const crownMat = new THREE.MeshLambertMaterial({ color: 0x5c8b42 });
+    const crownInst = new THREE.InstancedMesh(crownGeom, crownMat, palms.length);
+    crownInst.castShadow = true;
 
-/* --------------------------------------------------------------------------
-   Render Mode Switcher
-   -------------------------------------------------------------------------- */
-function applyRenderMode(mode) {
-  state.mode = mode;
-  if (!map || !map.isStyleLoaded()) return;
+    palms.forEach(([x, z, , s], i) => {
+      dummy.position.set(x, 0, z);
+      dummy.rotation.set(0, (i * 2.1) % (Math.PI * 2), 0);
+      dummy.scale.set(s, s * 1.05, s);
+      dummy.updateMatrix();
+      palmTrunkInst.setMatrixAt(i, dummy.matrix);
+      crownInst.setMatrixAt(i, dummy.matrix);
+    });
 
-  const setVis = (id, visible) => {
-    if (map.getLayer(id)) {
-      map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none');
-    }
-  };
-
-  if (mode === 'iso-outline') {
-    setVis('real-satellite-scan', true);
-    setVis('iso-water-outline', true);
-    setVis('iso-building-outline', true);
-    setVis('iso-buildings-3d', state.show3D);
-    setVis('iso-buildings-roof-edge', state.show3D);
-    if (map.getLayer('iso-buildings-3d')) {
-      map.setPaintProperty('iso-buildings-3d', 'fill-extrusion-opacity', 0.78);
-    }
-    if (state.outlineStrength === 0) {
-      document.getElementById('outline-slider').value = 42;
-      updateOutlineFilter(42);
-    }
-  } else if (mode === 'satellite') {
-    setVis('real-satellite-scan', true);
-    setVis('iso-water-outline', false);
-    setVis('iso-building-outline', true);
-    setVis('iso-buildings-3d', state.show3D);
-    setVis('iso-buildings-roof-edge', false);
-    if (map.getLayer('iso-buildings-3d')) {
-      // Subtle translucent massing so real satellite roof imagery shines through
-      map.setPaintProperty('iso-buildings-3d', 'fill-extrusion-opacity', 0.24);
-    }
-  } else if (mode === 'architectural') {
-    setVis('real-satellite-scan', false);
-    setVis('iso-water-outline', true);
-    setVis('iso-building-outline', true);
-    setVis('iso-buildings-3d', state.show3D);
-    setVis('iso-buildings-roof-edge', state.show3D);
-    if (map.getLayer('iso-buildings-3d')) {
-      map.setPaintProperty('iso-buildings-3d', 'fill-extrusion-opacity', 0.94);
-    }
+    palmTrunkInst.instanceMatrix.needsUpdate = true;
+    crownInst.instanceMatrix.needsUpdate = true;
+    treesGroup.add(palmTrunkInst, crownInst);
   }
+
+  scene.add(treesGroup);
 }
 
 /* --------------------------------------------------------------------------
-   Campus Landmarks & Markers
+   3D-Projected Landmark Pins
    -------------------------------------------------------------------------- */
-function renderCampusMarkers(campusKey) {
-  activeMarkers.forEach((m) => m.remove());
-  activeMarkers = [];
-
-  const campus = CAMPUSES[campusKey];
+function setupLandmarks(landmarks) {
   const select = document.getElementById('landmark-select');
-  select.innerHTML = `<option value="">Jump to ${campus.name.split(' ')[0]} landmark…</option>`;
+  markersLayer.innerHTML = '';
+  markerItems = [];
 
-  campus.landmarks.forEach((lm, idx) => {
-    // Populate dropdown
+  landmarks.forEach((lm, idx) => {
     const opt = document.createElement('option');
     opt.value = String(idx);
     opt.textContent = `${lm.id} · ${lm.name}`;
     select.appendChild(opt);
 
-    // Create crisp pill marker
     const el = document.createElement('div');
     el.className = 'campus-marker';
     const badgeClass = lm.type === 'bc' ? '' : ` ${lm.type}`;
@@ -315,269 +531,327 @@ function renderCampusMarkers(campusKey) {
 
     el.addEventListener('click', (e) => {
       e.stopPropagation();
-      flyToLandmark(lm);
+      focusLandmark(lm);
     });
 
-    const marker = new maplibregl.Marker({ element: el, anchor: 'bottom' })
-      .setLngLat(lm.coords);
+    markersLayer.appendChild(el);
+    markerItems.push({
+      el,
+      pos: new THREE.Vector3(lm.x, lm.type === 'water' ? 3 : 20, lm.z)
+    });
+  });
 
-    if (state.showPins) {
-      marker.addTo(map);
+  select.addEventListener('change', (e) => {
+    if (e.target.value === '') return;
+    const lm = landmarks[Number(e.target.value)];
+    if (lm) focusLandmark(lm);
+  });
+}
+
+function focusLandmark(lm) {
+  anim.target.set(lm.x, 0, lm.z);
+  anim.zoom = 2.1;
+  showInspector(lm.name, lm.desc);
+}
+
+function updateMarkerPositions() {
+  if (!state.showPins || !camera) {
+    markersLayer.style.display = 'none';
+    return;
+  }
+  markersLayer.style.display = 'block';
+
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const v = new THREE.Vector3();
+
+  for (const item of markerItems) {
+    v.copy(item.pos).project(camera);
+    const sx = (v.x * 0.5 + 0.5) * w;
+    const sy = (-v.y * 0.5 + 0.5) * h;
+
+    if (v.z > 1 || sx < -80 || sx > w + 80 || sy < -40 || sy > h + 40) {
+      item.el.style.display = 'none';
+    } else {
+      item.el.style.display = 'flex';
+      item.el.style.left = `${sx}px`;
+      item.el.style.top = `${sy}px`;
     }
-    activeMarkers.push(marker);
-  });
+  }
 }
 
-function flyToLandmark(lm) {
-  map.flyTo({
-    center: lm.coords,
-    zoom: 17.6,
-    pitch: 58,
-    duration: 900,
-    essential: true
-  });
+/* --------------------------------------------------------------------------
+   Camera Positioning (True Orthographic Isometric Projection)
+   -------------------------------------------------------------------------- */
+function updateCamera() {
+  const aspect = window.innerWidth / window.innerHeight;
+  camera.left = (-frustumSize * aspect) / 2;
+  camera.right = (frustumSize * aspect) / 2;
+  camera.top = frustumSize / 2;
+  camera.bottom = -frustumSize / 2;
+  camera.zoom = state.zoom;
+  camera.updateProjectionMatrix();
 
-  if (activePopup) activePopup.remove();
-  activePopup = new maplibregl.Popup({ offset: 24, closeButton: true })
-    .setLngLat(lm.coords)
-    .setHTML(
-      `<div class="popup-title">${lm.name}</div>
-       <div class="popup-meta">${lm.desc}<br/>${lm.coords[1].toFixed(5)}° N, ${Math.abs(lm.coords[0]).toFixed(5)}° W</div>`
-    )
-    .addTo(map);
+  const dist = 900;
+  const azRad = THREE.MathUtils.degToRad(state.azimuth);
+  const elRad = THREE.MathUtils.degToRad(state.elevation);
+
+  const cx = state.target.x + dist * Math.cos(elRad) * Math.sin(azRad);
+  const cy = dist * Math.sin(elRad);
+  const cz = state.target.z + dist * Math.cos(elRad) * Math.cos(azRad);
+
+  camera.position.set(cx, cy, cz);
+  camera.lookAt(state.target);
 }
 
-function switchCampus(campusKey) {
-  state.campus = campusKey;
-  const campus = CAMPUSES[campusKey];
+function updateSunLight(angleDeg) {
+  state.sunAngle = angleDeg;
+  const rad = THREE.MathUtils.degToRad(angleDeg);
+  const r = 680;
+  sunLight.position.set(Math.cos(rad) * r, 520, Math.sin(rad) * r);
+  document.getElementById('sun-val').textContent = `${Math.round(angleDeg)}°`;
+}
 
-  document.querySelectorAll('[data-campus]').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.campus === campusKey);
+function updateOutline(strength) {
+  state.outlineStrength = strength;
+  document.getElementById('outline-val').textContent = `${strength}%`;
+
+  // 1. Scale 3D geometry edge ink opacity
+  const edgeOp = (strength / 100) * 0.88;
+  outlineMaterials.forEach((m) => {
+    m.opacity = edgeOp;
   });
 
-  if (activePopup) {
-    activePopup.remove();
-    activePopup = null;
+  // 2. Scale subtle SVG ground/scene edge-ink filter
+  const mixAlpha = document.getElementById('outline-mix-alpha');
+  const edgeMatrix = document.getElementById('edge-strength-matrix');
+  if (strength <= 0) {
+    canvas.classList.remove('has-outline');
+  } else {
+    canvas.classList.add('has-outline');
+    const alpha = (strength / 100) * 0.52;
+    const gain = -(0.75 + (strength / 100) * 1.1);
+    mixAlpha.setAttribute('slope', alpha.toFixed(2));
+    edgeMatrix.setAttribute(
+      'values',
+      `${gain.toFixed(2)} 0 0 0 1  0 ${gain.toFixed(2)} 0 0 1  0 0 ${gain.toFixed(2)} 0 1  0 0 0 1 0`
+    );
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Building Inspector & Raycasting
+   -------------------------------------------------------------------------- */
+function showInspector(title, htmlMeta) {
+  document.getElementById('insp-name').textContent = title;
+  document.getElementById('insp-meta').innerHTML = htmlMeta;
+  document.getElementById('inspector-card').classList.remove('hidden');
+}
+
+function clearSelection() {
+  if (selectedMesh && selectedOrigEmissive) {
+    selectedMesh.material[1].emissive.copy(selectedOrigEmissive);
+  }
+  selectedMesh = null;
+  selectedOrigEmissive = null;
+  document.getElementById('inspector-card').classList.add('hidden');
+}
+
+function pickBuilding(clientX, clientY) {
+  const rect = canvas.getBoundingClientRect();
+  const ndc = new THREE.Vector2(
+    ((clientX - rect.left) / rect.width) * 2 - 1,
+    -((clientY - rect.top) / rect.height) * 2 + 1
+  );
+
+  const raycaster = new THREE.Raycaster();
+  raycaster.setFromCamera(ndc, camera);
+  const hits = raycaster.intersectObjects(buildingMeshes, false);
+
+  if (hits.length === 0) {
+    clearSelection();
+    return;
   }
 
-  renderCampusMarkers(campusKey);
-  map.flyTo({
-    center: campus.center,
-    zoom: campus.zoom,
-    pitch: campus.pitch,
-    bearing: campus.bearing,
-    duration: 1200,
-    essential: true
-  });
-  syncAngleButtons(campus.bearing);
+  const hit = hits[0].object;
+  if (selectedMesh && selectedOrigEmissive) {
+    selectedMesh.material[1].emissive.copy(selectedOrigEmissive);
+  }
+
+  selectedMesh = hit;
+  selectedOrigEmissive = hit.material[1].emissive.clone();
+  hit.material[1].emissive.setHex(0x284b7a);
+
+  const d = hit.userData;
+  const stories = Math.max(1, Math.round(d.height / 3.7));
+  showInspector(
+    d.name,
+    `Height: <strong>${d.height} m</strong> (~${stories} ${stories === 1 ? 'story' : 'stories'})<br/>Footprint: ${d.area.toLocaleString()} m²`
+  );
 }
 
-function syncAngleButtons(bearing) {
-  const norm = ((((bearing % 360) + 540) % 360) - 180);
+/* --------------------------------------------------------------------------
+   Pointer / Touch Pan, Zoom & Rotate Controls
+   -------------------------------------------------------------------------- */
+function bindCanvasInteraction() {
+  let isDragging = false;
+  let dragMode = 'pan';
+  let startX = 0;
+  let startY = 0;
+  let moved = 0;
+
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  canvas.addEventListener('pointerdown', (e) => {
+    isDragging = true;
+    dragMode = (e.button === 2 || e.shiftKey) ? 'rotate' : 'pan';
+    startX = e.clientX;
+    startY = e.clientY;
+    moved = 0;
+    canvas.setPointerCapture(e.pointerId);
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    if (!isDragging) return;
+    const dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+    startX = e.clientX;
+    startY = e.clientY;
+    moved += Math.hypot(dx, dy);
+
+    if (dragMode === 'rotate') {
+      anim.azimuth -= dx * 0.35;
+      anim.elevation = THREE.MathUtils.clamp(anim.elevation + dy * 0.22, 22, 68);
+      document.getElementById('tilt-slider').value = Math.round(anim.elevation);
+      document.getElementById('tilt-val').textContent = `${Math.round(anim.elevation)}°`;
+      syncAngleButtons(anim.azimuth);
+    } else {
+      // Exact screen-to-ground orthographic pan
+      const unitsPerPx = frustumSize / (window.innerHeight * state.zoom);
+      const az = THREE.MathUtils.degToRad(state.azimuth);
+      const rightX = Math.cos(az);
+      const rightZ = -Math.sin(az);
+      const fwdX = -Math.sin(az);
+      const fwdZ = -Math.cos(az);
+      const sinEl = Math.max(0.35, Math.sin(THREE.MathUtils.degToRad(state.elevation)));
+
+      anim.target.x -= (dx * rightX - (dy / sinEl) * fwdX) * unitsPerPx;
+      anim.target.z -= (dx * rightZ - (dy / sinEl) * fwdZ) * unitsPerPx;
+
+      // Clamp smoothly within scene bounds
+      const maxX = (sceneData?.meta.widthMeters || 1400) * 0.42;
+      const maxZ = (sceneData?.meta.depthMeters || 1300) * 0.42;
+      anim.target.x = THREE.MathUtils.clamp(anim.target.x, -maxX, maxX);
+      anim.target.z = THREE.MathUtils.clamp(anim.target.z, -maxZ, maxZ);
+    }
+  });
+
+  canvas.addEventListener('pointerup', (e) => {
+    if (isDragging && moved < 5 && e.button === 0) {
+      pickBuilding(e.clientX, e.clientY);
+    }
+    isDragging = false;
+  });
+
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const factor = e.deltaY > 0 ? 0.9 : 1.11;
+    anim.zoom = THREE.MathUtils.clamp(anim.zoom * factor, 0.55, 3.6);
+    document.getElementById('zoom-slider').value = Math.round(anim.zoom * 100);
+    document.getElementById('zoom-val').textContent = `${anim.zoom.toFixed(1)}×`;
+  }, { passive: false });
+}
+
+function syncAngleButtons(az) {
+  const norm = ((az % 360) + 360) % 360;
   document.querySelectorAll('.angle-btn').forEach((btn) => {
-    const target = Number(btn.dataset.bearing);
+    const target = Number(btn.dataset.az);
     btn.classList.toggle('active', Math.abs(norm - target) < 12);
   });
 }
 
 /* --------------------------------------------------------------------------
-   High-Res PNG Snapshot Export (with subtle outline filter applied)
+   Bind HUD Controls
    -------------------------------------------------------------------------- */
-function exportSnapshot() {
-  const srcCanvas = map.getCanvas();
-  const outCanvas = document.createElement('canvas');
-  outCanvas.width = srcCanvas.width;
-  outCanvas.height = srcCanvas.height;
-  const ctx = outCanvas.getContext('2d');
-
-  if (state.outlineStrength > 0) {
-    ctx.filter = 'url(#iso-outline-filter)';
-  }
-  ctx.drawImage(srcCanvas, 0, 0);
-
-  const link = document.createElement('a');
-  link.download = `broward-college-${state.campus}-isometric.png`;
-  link.href = outCanvas.toDataURL('image/png');
-  link.click();
-}
-
-/* --------------------------------------------------------------------------
-   Initialize Map & Bind UI
-   -------------------------------------------------------------------------- */
-async function init() {
-  try {
-    const style = await buildStyle();
-    const initial = CAMPUSES[state.campus];
-
-    map = new maplibregl.Map({
-      container: 'map',
-      style,
-      center: initial.center,
-      zoom: initial.zoom,
-      pitch: initial.pitch,
-      bearing: initial.bearing,
-      maxPitch: 75,
-      antialias: true,
-      preserveDrawingBuffer: true
-    });
-
-    map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
-
-    map.on('load', () => {
-      // Orthographic-feel isometric projection via low vertical FOV
-      if (typeof map.setVerticalFieldOfView === 'function') {
-        map.setVerticalFieldOfView(16);
-      }
-
-      // Warm sunlit South Florida daylight lighting
-      map.setLight({
-        anchor: 'viewport',
-        color: '#fff9ed',
-        intensity: 0.45,
-        position: [1.4, 130, 38]
-      });
-
-      updateOutlineFilter(state.outlineStrength);
-      applyRenderMode(state.mode);
-      renderCampusMarkers(state.campus);
-
-      document.getElementById('loader').classList.add('hidden');
-    });
-
-    // Click any real OSM 3D building to inspect it
-    map.on('click', 'iso-buildings-3d', (e) => {
-      const feature = e.features && e.features[0];
-      if (!feature) return;
-      const props = feature.properties || {};
-      const height = props.render_height ? `${Math.round(props.render_height)} m` : 'Standard';
-      const title = props.name || 'Campus Structure';
-
-      if (activePopup) activePopup.remove();
-      activePopup = new maplibregl.Popup({ offset: 12 })
-        .setLngLat(e.lngLat)
-        .setHTML(
-          `<div class="popup-title">${title}</div>
-           <div class="popup-meta">Est. height: ${height}<br/>${e.lngLat.lat.toFixed(5)}° N, ${Math.abs(e.lngLat.lng).toFixed(5)}° W</div>`
-        )
-        .addTo(map);
-    });
-
-    map.on('mouseenter', 'iso-buildings-3d', () => {
-      map.getCanvas().style.cursor = 'pointer';
-    });
-    map.on('mouseleave', 'iso-buildings-3d', () => {
-      map.getCanvas().style.cursor = '';
-    });
-
-    // Keep HUD synced with user gestures
-    map.on('move', () => {
-      const c = map.getCenter();
-      document.getElementById('coords-readout').textContent =
-        `${c.lat.toFixed(4)}° N, ${Math.abs(c.lng).toFixed(4)}° W`;
-      const p = Math.round(map.getPitch());
-      document.getElementById('pitch-slider').value = p;
-      document.getElementById('pitch-val').textContent = `${p}°`;
-      syncAngleButtons(map.getBearing());
-    });
-
-    bindControls();
-  } catch (err) {
-    console.error(err);
-    document.querySelector('.loader-card p').textContent =
-      'Unable to load map tiles. Please refresh to retry.';
-  }
-}
-
-function bindControls() {
-  // Campus switcher
-  document.querySelectorAll('[data-campus]').forEach((btn) => {
-    btn.addEventListener('click', () => switchCampus(btn.dataset.campus));
-  });
-
-  // Landmark dropdown
-  document.getElementById('landmark-select').addEventListener('change', (e) => {
-    const idx = e.target.value;
-    if (idx === '') return;
-    const lm = CAMPUSES[state.campus].landmarks[Number(idx)];
-    if (lm) flyToLandmark(lm);
-  });
-
-  // Render mode switcher
-  document.querySelectorAll('[data-mode]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('[data-mode]').forEach((b) => b.classList.remove('active'));
-      btn.classList.add('active');
-      applyRenderMode(btn.dataset.mode);
-    });
-  });
-
-  // Outline strength slider
+function bindUI() {
   document.getElementById('outline-slider').addEventListener('input', (e) => {
-    updateOutlineFilter(Number(e.target.value));
+    updateOutline(Number(e.target.value));
   });
 
-  // Pitch slider
-  document.getElementById('pitch-slider').addEventListener('input', (e) => {
-    const p = Number(e.target.value);
-    document.getElementById('pitch-val').textContent = `${p}°`;
-    map.easeTo({ pitch: p, duration: 120 });
+  document.getElementById('sun-slider').addEventListener('input', (e) => {
+    updateSunLight(Number(e.target.value));
   });
 
-  // 3D buildings toggle
-  document.getElementById('toggle-3d').addEventListener('change', (e) => {
-    state.show3D = e.target.checked;
-    applyRenderMode(state.mode);
+  document.getElementById('tilt-slider').addEventListener('input', (e) => {
+    anim.elevation = Number(e.target.value);
+    document.getElementById('tilt-val').textContent = `${anim.elevation}°`;
   });
 
-  // Landmark pins toggle
+  document.getElementById('zoom-slider').addEventListener('input', (e) => {
+    anim.zoom = Number(e.target.value) / 100;
+    document.getElementById('zoom-val').textContent = `${anim.zoom.toFixed(1)}×`;
+  });
+
+  document.getElementById('toggle-trees').addEventListener('change', (e) => {
+    state.showTrees = e.target.checked;
+    if (treesGroup) treesGroup.visible = state.showTrees;
+  });
+
   document.getElementById('toggle-pins').addEventListener('change', (e) => {
     state.showPins = e.target.checked;
-    activeMarkers.forEach((m) => {
-      if (state.showPins) m.addTo(map);
-      else m.remove();
-    });
   });
 
-  // True Isometric (low FOV) vs Perspective toggle
-  document.getElementById('toggle-ortho').addEventListener('change', (e) => {
-    state.trueIso = e.target.checked;
-    if (typeof map.setVerticalFieldOfView === 'function') {
-      map.setVerticalFieldOfView(state.trueIso ? 16 : 36.87);
-    }
+  document.getElementById('toggle-shadows').addEventListener('change', (e) => {
+    state.shadows = e.target.checked;
+    sunLight.castShadow = state.shadows;
   });
 
-  // Diagonal isometric angle buttons
   document.querySelectorAll('.angle-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const b = Number(btn.dataset.bearing);
-      map.easeTo({ bearing: b, pitch: Math.max(map.getPitch(), 52), duration: 650 });
-      syncAngleButtons(b);
+      anim.azimuth = Number(btn.dataset.az);
+      syncAngleButtons(anim.azimuth);
     });
   });
 
-  // Reset camera
   document.getElementById('btn-reset').addEventListener('click', () => {
-    const c = CAMPUSES[state.campus];
-    map.flyTo({
-      center: c.center,
-      zoom: c.zoom,
-      pitch: c.pitch,
-      bearing: c.bearing,
-      duration: 850
-    });
+    anim.target.set(-45, 0, -25);
+    anim.azimuth = 45;
+    anim.elevation = 36;
+    anim.zoom = 1.15;
+    document.getElementById('tilt-slider').value = 36;
+    document.getElementById('tilt-val').textContent = '36°';
+    document.getElementById('zoom-slider').value = 115;
+    document.getElementById('zoom-val').textContent = '1.2×';
+    syncAngleButtons(45);
+    clearSelection();
   });
 
-  // Export PNG
-  document.getElementById('btn-export').addEventListener('click', exportSnapshot);
+  document.getElementById('insp-close').addEventListener('click', clearSelection);
 
-  // Hide / Restore HUD for full-bleed map view
+  // High-res PNG Snapshot Export
+  document.getElementById('btn-export').addEventListener('click', () => {
+    renderer.render(scene, camera);
+    const out = document.createElement('canvas');
+    out.width = canvas.width;
+    out.height = canvas.height;
+    const ctx = out.getContext('2d');
+    if (state.outlineStrength > 0) {
+      ctx.filter = 'url(#iso-outline-filter)';
+    }
+    ctx.drawImage(canvas, 0, 0);
+    const a = document.createElement('a');
+    a.download = 'broward-college-central-isometric-3d.png';
+    a.href = out.toDataURL('image/png');
+    a.click();
+  });
+
+  // Hide / Show HUD
   const toggleUI = () => {
     state.uiHidden = !state.uiHidden;
     document.getElementById('hud-header').classList.toggle('hud-hidden', state.uiHidden);
     document.getElementById('hud-controls').classList.toggle('hud-hidden', state.uiHidden);
     document.getElementById('btn-restore-ui').classList.toggle('hidden', !state.uiHidden);
   };
-
   document.getElementById('btn-toggle-ui').addEventListener('click', toggleUI);
   document.getElementById('btn-restore-ui').addEventListener('click', toggleUI);
   window.addEventListener('keydown', (e) => {
@@ -585,6 +859,114 @@ function bindControls() {
       toggleUI();
     }
   });
+}
+
+/* --------------------------------------------------------------------------
+   Main Initialization
+   -------------------------------------------------------------------------- */
+async function init() {
+  try {
+    renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      preserveDrawingBuffer: true
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.06;
+
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xcbd6c5);
+
+    const aspect = window.innerWidth / window.innerHeight;
+    camera = new THREE.OrthographicCamera(
+      (-frustumSize * aspect) / 2,
+      (frustumSize * aspect) / 2,
+      frustumSize / 2,
+      -frustumSize / 2,
+      -1200,
+      3000
+    );
+
+    // Warm South Florida daylight + cool sky bounce
+    const hemi = new THREE.HemisphereLight(0xeef6ff, 0x7c8a6e, 1.05);
+    scene.add(hemi);
+
+    sunLight = new THREE.DirectionalLight(0xfff5e0, 1.65);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.width = 2048;
+    sunLight.shadow.mapSize.height = 2048;
+    const sc = 780;
+    sunLight.shadow.camera.left = -sc;
+    sunLight.shadow.camera.right = sc;
+    sunLight.shadow.camera.top = sc;
+    sunLight.shadow.camera.bottom = -sc;
+    sunLight.shadow.camera.near = 50;
+    sunLight.shadow.camera.far = 2000;
+    sunLight.shadow.bias = -0.0005;
+    scene.add(sunLight);
+    updateSunLight(state.sunAngle);
+
+    // Load real campus JSON + stitched satellite ground in parallel
+    loaderText.textContent = 'Loading real Esri aerial scan & 306 OSM building footprints…';
+    const [dataRes, satTex] = await Promise.all([
+      fetch('./data/campus_data.json').then((r) => r.json()),
+      new THREE.TextureLoader().loadAsync('./assets/satellite_ground.jpg')
+    ]);
+    sceneData = dataRes;
+
+    satTex.colorSpace = THREE.SRGBColorSpace;
+    satTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+
+    // Real satellite ground plane
+    const groundGeom = new THREE.PlaneGeometry(
+      sceneData.meta.widthMeters,
+      sceneData.meta.depthMeters
+    );
+    const groundMat = new THREE.MeshLambertMaterial({ map: satTex });
+    const groundMesh = new THREE.Mesh(groundGeom, groundMat);
+    groundMesh.rotation.x = -Math.PI / 2;
+    groundMesh.receiveShadow = true;
+    scene.add(groundMesh);
+
+    // Build real-world 3D layers
+    buildWater(sceneData.waters);
+    buildBuildings(sceneData.buildings);
+    buildTrees(sceneData.trees);
+    setupLandmarks(sceneData.landmarks);
+
+    updateOutline(state.outlineStrength);
+    bindCanvasInteraction();
+    bindUI();
+
+    window.addEventListener('resize', () => {
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      updateCamera();
+    });
+
+    loaderEl.classList.add('hidden');
+
+    // Render loop with smooth damping
+    function animate() {
+      requestAnimationFrame(animate);
+      state.target.lerp(anim.target, 0.14);
+      state.azimuth += (anim.azimuth - state.azimuth) * 0.14;
+      state.elevation += (anim.elevation - state.elevation) * 0.14;
+      state.zoom += (anim.zoom - state.zoom) * 0.16;
+
+      updateCamera();
+      updateMarkerPositions();
+      renderer.render(scene, camera);
+    }
+    animate();
+  } catch (err) {
+    console.error(err);
+    loaderText.textContent = `Error loading 3D campus scene: ${err.message}`;
+  }
 }
 
 init();

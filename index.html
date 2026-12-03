@@ -4,82 +4,76 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Broward College — Realistic Isometric 3D Campus Map</title>
-  <meta name="description" content="Interactive realistic isometric 3D map of Broward College (Central, North, and South Campuses) built from real aerial satellite imagery and OpenStreetMap 3D building data with subtle architectural outlines." />
+  <meta name="description" content="True orthographic 3D isometric map of Broward College A. Hugh Adams Central Campus (Davie, FL) built with Three.js, real Esri aerial satellite imagery, exact OpenStreetMap building footprints, accurate building heights, 3D trees, and crisp subtle outlines." />
 
-  <!-- Typography -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
 
-  <!-- MapLibre GL JS v5 -->
-  <link href="https://unpkg.com/maplibre-gl@5.1.0/dist/maplibre-gl.css" rel="stylesheet" />
-  <script src="https://unpkg.com/maplibre-gl@5.1.0/dist/maplibre-gl.js"></script>
-
   <link rel="stylesheet" href="style.css" />
+
+  <!-- Three.js ES Module Import Map -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.170.0/build/three.module.js"
+      }
+    }
+  </script>
 </head>
 <body>
-  <!-- Hidden SVG Post-Processing Filter for Realistic Slight Ink Outline -->
+  <!-- Subtle Real-Time Ink Outline Post-Process Filter for Ground & Details -->
   <svg class="svg-filters" aria-hidden="true" width="0" height="0">
     <defs>
       <filter id="iso-outline-filter" color-interpolation-filters="sRGB" x="0%" y="0%" width="100%" height="100%">
-        <!-- Subtle daylight clarity & warmth -->
-        <feColorMatrix type="saturate" values="1.08" result="colored" />
-
-        <!-- Grayscale luminance for edge detection -->
+        <feColorMatrix type="saturate" values="1.06" result="colored" />
         <feColorMatrix in="SourceGraphic" type="matrix"
           values="0.299 0.587 0.114 0 0
                   0.299 0.587 0.114 0 0
                   0.299 0.587 0.114 0 0
                   0     0     0     1 0"
           result="luma" />
-
-        <!-- Crisp Laplacian edge kernel -->
         <feConvolveMatrix in="luma" order="3"
           kernelMatrix="-1 -1 -1
                         -1  8 -1
                         -1 -1 -1"
           divisor="1" bias="0" preserveAlpha="true"
           result="edgesRaw" />
-
-        <!-- Convert strong edges into dark ink lines on white background -->
         <feColorMatrix id="edge-strength-matrix" in="edgesRaw" type="matrix"
-          values="-1.35 0     0     0 1
-                  0    -1.35  0     0 1
-                  0     0    -1.35  0 1
-                  0     0     0     1 0"
+          values="-1.1 0    0    0 1
+                  0   -1.1  0    0 1
+                  0    0   -1.1  0 1
+                  0    0    0    1 0"
           result="inkLines" />
-
-        <!-- Multiply subtle ink lines onto the realistic map -->
         <feBlend in="colored" in2="inkLines" mode="multiply" result="outlined" />
-
-        <!-- Blend original and outlined based on slider -->
         <feComponentTransfer in="outlined" result="outlinedAlpha">
-          <feFuncA id="outline-mix-alpha" type="linear" slope="0.42" />
+          <feFuncA id="outline-mix-alpha" type="linear" slope="0.28" />
         </feComponentTransfer>
         <feComposite in="outlinedAlpha" in2="colored" operator="over" />
       </filter>
     </defs>
   </svg>
 
-  <!-- Full-Viewport Live Isometric Map -->
-  <main id="map-viewport" aria-label="Interactive isometric map of Broward College">
-    <div id="map"></div>
+  <!-- Full-Viewport Three.js Isometric Canvas -->
+  <main id="scene-viewport" aria-label="Interactive 3D isometric map of Broward College Central Campus">
+    <canvas id="scene-canvas" class="has-outline"></canvas>
+    <div id="markers-layer" aria-hidden="false"></div>
   </main>
 
   <!-- Loading Overlay -->
   <div id="loader" class="loader" role="status" aria-live="polite">
     <div class="loader-card">
       <div class="loader-spinner"></div>
-      <p>Loading real aerial scan &amp; 3D footprints…</p>
+      <p id="loader-text">Loading real aerial scan &amp; 3D campus geometry…</p>
     </div>
   </div>
 
-  <!-- Top-Left Header & Campus Navigation -->
+  <!-- Top-Left Campus Header & Landmark Jump -->
   <header id="hud-header" class="hud-panel hud-top-left">
     <div class="brand-row">
       <div>
         <h1>Broward College</h1>
-        <p class="subtitle">Real Aerial Scan · Isometric 3D Map</p>
+        <p class="subtitle">Central Campus · Davie, FL · Real 3D Isometric</p>
       </div>
       <button id="btn-toggle-ui" class="icon-btn" title="Hide controls (H)" aria-label="Hide controls">
         <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8">
@@ -89,92 +83,101 @@
       </button>
     </div>
 
-    <!-- Campus Switcher -->
-    <nav class="segmented-control" aria-label="Broward College campuses">
-      <button class="seg-btn active" data-campus="central">Central</button>
-      <button class="seg-btn" data-campus="north">North</button>
-      <button class="seg-btn" data-campus="south">South</button>
-    </nav>
-
-    <!-- Landmark Quick-Jump -->
     <div class="landmark-row">
-      <label for="landmark-select" class="sr-only">Jump to campus landmark</label>
+      <label for="landmark-select" class="sr-only">Jump to campus building or landmark</label>
       <select id="landmark-select" class="select-input">
-        <option value="">Jump to landmark…</option>
+        <option value="">Jump to campus landmark…</option>
       </select>
+    </div>
+
+    <!-- Selected Building Inspector (appears when clicking a 3D building) -->
+    <div id="inspector-card" class="inspector-card hidden" role="region" aria-label="Selected building details">
+      <div class="inspector-top">
+        <strong id="insp-name">Building</strong>
+        <button id="insp-close" class="insp-close" aria-label="Close inspector">&times;</button>
+      </div>
+      <p id="insp-meta" class="inspector-meta"></p>
     </div>
   </header>
 
-  <!-- Floating Show-UI Button (visible when HUD is hidden) -->
   <button id="btn-restore-ui" class="restore-ui-btn hidden" title="Show controls (H)">
     Show Controls
   </button>
 
-  <!-- Bottom-Left Style & Isometric Camera Dock -->
-  <aside id="hud-controls" class="hud-panel hud-bottom-left" aria-label="Map style and camera controls">
-    <div class="control-group">
-      <span class="control-label">Render Mode</span>
-      <div class="segmented-control compact" role="group" aria-label="Render mode">
-        <button class="seg-btn active" data-mode="iso-outline">Iso Outline</button>
-        <button class="seg-btn" data-mode="satellite">Satellite</button>
-        <button class="seg-btn" data-mode="architectural">Vector 3D</button>
-      </div>
+  <!-- Bottom-Left Isometric Controls -->
+  <aside id="hud-controls" class="hud-panel hud-bottom-left" aria-label="3D isometric controls">
+    <div class="sliders-row">
+      <label class="slider-control">
+        <div class="slider-header">
+          <span>Outline</span>
+          <span id="outline-val">45%</span>
+        </div>
+        <input id="outline-slider" type="range" min="0" max="100" value="45" />
+      </label>
+
+      <label class="slider-control">
+        <div class="slider-header">
+          <span>Sun</span>
+          <span id="sun-val">135°</span>
+        </div>
+        <input id="sun-slider" type="range" min="20" max="320" value="135" />
+      </label>
     </div>
 
     <div class="sliders-row">
       <label class="slider-control">
         <div class="slider-header">
-          <span>Outline</span>
-          <span id="outline-val">42%</span>
+          <span>Tilt</span>
+          <span id="tilt-val">36°</span>
         </div>
-        <input id="outline-slider" type="range" min="0" max="100" value="42" />
+        <input id="tilt-slider" type="range" min="22" max="68" value="36" />
       </label>
 
       <label class="slider-control">
         <div class="slider-header">
-          <span>Tilt</span>
-          <span id="pitch-val">56°</span>
+          <span>Zoom</span>
+          <span id="zoom-val">1.0×</span>
         </div>
-        <input id="pitch-slider" type="range" min="0" max="72" value="56" />
+        <input id="zoom-slider" type="range" min="55" max="360" value="115" />
       </label>
     </div>
 
     <div class="toggles-row">
       <label class="toggle-chip">
-        <input id="toggle-3d" type="checkbox" checked />
-        <span>3D Buildings</span>
+        <input id="toggle-trees" type="checkbox" checked />
+        <span>3D Trees</span>
       </label>
       <label class="toggle-chip">
         <input id="toggle-pins" type="checkbox" checked />
         <span>Landmarks</span>
       </label>
       <label class="toggle-chip">
-        <input id="toggle-ortho" type="checkbox" checked />
-        <span>True Iso</span>
+        <input id="toggle-shadows" type="checkbox" checked />
+        <span>Shadows</span>
       </label>
     </div>
 
     <div class="camera-row">
-      <div class="angle-group" role="group" aria-label="Isometric viewing angles">
-        <button class="angle-btn active" data-bearing="-45" title="Isometric NW (-45°)">NW</button>
-        <button class="angle-btn" data-bearing="45" title="Isometric NE (45°)">NE</button>
-        <button class="angle-btn" data-bearing="135" title="Isometric SE (135°)">SE</button>
-        <button class="angle-btn" data-bearing="-135" title="Isometric SW (-135°)">SW</button>
+      <div class="angle-group" role="group" aria-label="Isometric angles">
+        <button class="angle-btn active" data-az="45" title="Isometric SE (45°)">SE</button>
+        <button class="angle-btn" data-az="135" title="Isometric NE (135°)">NE</button>
+        <button class="angle-btn" data-az="225" title="Isometric NW (225°)">NW</button>
+        <button class="angle-btn" data-az="315" title="Isometric SW (315°)">SW</button>
       </div>
       <div class="action-group">
-        <button id="btn-reset" class="action-btn" title="Reset camera to campus overview">Reset</button>
-        <button id="btn-export" class="action-btn primary" title="Download high-res PNG snapshot">Save PNG</button>
+        <button id="btn-reset" class="action-btn" title="Reset isometric overview">Reset</button>
+        <button id="btn-export" class="action-btn primary" title="Download crisp PNG snapshot">Save PNG</button>
       </div>
     </div>
   </aside>
 
-  <!-- Subtle Bottom-Right Coordinates & Attribution Pill -->
+  <!-- Subtle Controls Hint & Attribution -->
   <footer id="hud-meta" class="meta-pill">
-    <span id="coords-readout">26.0804° N, 80.2350° W</span>
+    <span>Drag: Pan · Scroll: Zoom · Right-Drag: Rotate</span>
     <span class="dot">·</span>
-    <span>Esri World Imagery &amp; OpenStreetMap</span>
+    <span>Esri Satellite &amp; OpenStreetMap</span>
   </footer>
 
-  <script src="app.js"></script>
+  <script type="module" src="app.js"></script>
 </body>
 </html>

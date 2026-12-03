@@ -1,13 +1,11 @@
 :root {
   --paper-bg: rgba(250, 248, 243, 0.88);
   --paper-solid: #faf8f3;
-  --paper-hover: rgba(239, 235, 226, 0.96);
   --ink: #1b2228;
-  --ink-muted: #56606b;
+  --ink-muted: #55606b;
   --ink-border: rgba(27, 34, 40, 0.18);
   --ink-border-strong: rgba(27, 34, 40, 0.34);
   --accent: #1d4e89;
-  --accent-soft: rgba(29, 78, 137, 0.12);
   --shadow-sm: 0 2px 10px rgba(20, 28, 36, 0.1);
   --shadow-md: 0 10px 30px rgba(20, 28, 36, 0.16);
   --radius-sm: 8px;
@@ -29,7 +27,7 @@ body {
   overflow: hidden;
   font-family: var(--font-sans);
   color: var(--ink);
-  background: #d8ddd5;
+  background: #cfd8c9;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -51,22 +49,37 @@ body {
   border: 0;
 }
 
-/* Full-Viewport Map */
-#map-viewport {
+/* Full-Viewport 3D Scene */
+#scene-viewport {
   position: fixed;
   inset: 0;
   width: 100vw;
   height: 100vh;
+  overflow: hidden;
 }
 
-#map {
+#scene-canvas {
+  display: block;
   width: 100%;
   height: 100%;
+  cursor: grab;
+  touch-action: none;
 }
 
-/* Apply real-time subtle outline SVG filter directly to WebGL canvas */
-#map.has-outline canvas.maplibregl-canvas {
+#scene-canvas:active {
+  cursor: grabbing;
+}
+
+#scene-canvas.has-outline {
   filter: url(#iso-outline-filter);
+}
+
+#markers-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10;
+  overflow: hidden;
 }
 
 /* Loading Overlay */
@@ -77,7 +90,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(235, 238, 232, 0.72);
+  background: rgba(226, 232, 222, 0.78);
   backdrop-filter: blur(8px);
   transition: opacity 0.35s ease, visibility 0.35s ease;
 }
@@ -116,7 +129,7 @@ body {
   }
 }
 
-/* Floating Architectural Paper-Glass HUD Panels */
+/* Floating Architectural Paper-Glass HUD */
 .hud-panel {
   position: fixed;
   z-index: 20;
@@ -138,7 +151,7 @@ body {
 .hud-top-left {
   top: 16px;
   left: 16px;
-  width: 288px;
+  width: 286px;
   padding: 14px 16px;
   display: flex;
   flex-direction: column;
@@ -158,7 +171,6 @@ body {
   font-weight: 700;
   letter-spacing: -0.02em;
   line-height: 1.15;
-  color: var(--ink);
 }
 
 .subtitle {
@@ -176,7 +188,7 @@ body {
   height: 28px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--ink-border);
-  background: rgba(255, 255, 255, 0.55);
+  background: rgba(255, 255, 255, 0.6);
   color: var(--ink);
   cursor: pointer;
   transition: background 0.15s ease, border-color 0.15s ease;
@@ -187,47 +199,6 @@ body {
   border-color: var(--ink-border-strong);
 }
 
-/* Segmented Controls */
-.segmented-control {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 3px;
-  padding: 3px;
-  background: rgba(27, 34, 40, 0.07);
-  border: 1px solid var(--ink-border);
-  border-radius: var(--radius-sm);
-}
-
-.seg-btn {
-  border: none;
-  background: transparent;
-  padding: 6px 8px;
-  font-family: var(--font-sans);
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--ink-muted);
-  border-radius: 6px;
-  cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
-}
-
-.seg-btn:hover {
-  color: var(--ink);
-}
-
-.seg-btn.active {
-  background: #ffffff;
-  color: var(--ink);
-  font-weight: 600;
-  box-shadow: 0 1px 3px rgba(20, 28, 36, 0.14);
-}
-
-.segmented-control.compact .seg-btn {
-  padding: 5px 6px;
-  font-size: 11.5px;
-}
-
-/* Landmark Dropdown */
 .select-input {
   width: 100%;
   padding: 7px 10px;
@@ -235,12 +206,11 @@ body {
   font-size: 12.5px;
   font-weight: 500;
   color: var(--ink);
-  background: rgba(255, 255, 255, 0.78);
+  background: rgba(255, 255, 255, 0.8);
   border: 1px solid var(--ink-border);
   border-radius: var(--radius-sm);
   cursor: pointer;
   outline: none;
-  transition: border-color 0.15s ease, background 0.15s ease;
 }
 
 .select-input:hover,
@@ -249,29 +219,58 @@ body {
   border-color: var(--accent);
 }
 
+/* Selected Building Inspector */
+.inspector-card {
+  padding: 10px 12px;
+  background: rgba(255, 255, 255, 0.82);
+  border: 1px solid var(--ink-border-strong);
+  border-radius: var(--radius-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.inspector-card.hidden {
+  display: none;
+}
+
+.inspector-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--font-display);
+  font-size: 13px;
+}
+
+.insp-close {
+  border: none;
+  background: transparent;
+  font-size: 16px;
+  line-height: 1;
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+
+.insp-close:hover {
+  color: var(--ink);
+}
+
+.inspector-meta {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--ink-muted);
+}
+
 /* Bottom-Left Control Dock */
 .hud-bottom-left {
   bottom: 16px;
   left: 16px;
-  width: 288px;
+  width: 286px;
   padding: 14px 16px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-}
-
-.control-group {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.control-label {
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--ink-muted);
+  gap: 11px;
 }
 
 .sliders-row {
@@ -286,7 +285,6 @@ body {
   gap: 4px;
   font-size: 11.5px;
   font-weight: 500;
-  color: var(--ink);
 }
 
 .slider-header {
@@ -309,7 +307,6 @@ input[type='range'] {
   cursor: pointer;
 }
 
-/* Toggle Chips */
 .toggles-row {
   display: flex;
   flex-wrap: wrap;
@@ -328,7 +325,6 @@ input[type='range'] {
   border-radius: 999px;
   cursor: pointer;
   user-select: none;
-  transition: background 0.15s ease, border-color 0.15s ease;
 }
 
 .toggle-chip:hover {
@@ -341,13 +337,11 @@ input[type='range'] {
   cursor: pointer;
 }
 
-/* Camera Angles & Actions */
 .camera-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding-top: 2px;
   border-top: 1px solid var(--ink-border);
   padding-top: 10px;
 }
@@ -394,7 +388,7 @@ input[type='range'] {
   font-size: 11.5px;
   font-weight: 600;
   color: var(--ink);
-  background: rgba(255, 255, 255, 0.78);
+  background: rgba(255, 255, 255, 0.8);
   border: 1px solid var(--ink-border-strong);
   border-radius: 6px;
   cursor: pointer;
@@ -415,7 +409,6 @@ input[type='range'] {
   background: #163d6d;
 }
 
-/* Restore UI Button */
 .restore-ui-btn {
   position: fixed;
   top: 16px;
@@ -438,7 +431,6 @@ input[type='range'] {
   display: none;
 }
 
-/* Bottom-Right Attribution & Coordinates */
 .meta-pill {
   position: fixed;
   right: 14px;
@@ -456,15 +448,19 @@ input[type='range'] {
   border: 1px solid var(--ink-border);
   border-radius: 999px;
   box-shadow: var(--shadow-sm);
-  font-variant-numeric: tabular-nums;
 }
 
 .meta-pill .dot {
   opacity: 0.5;
 }
 
-/* Custom Landmark Pins */
+/* 3D-Projected Landmark Markers */
 .campus-marker {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: auto;
+  transform: translate(-50%, -100%);
   display: flex;
   align-items: center;
   gap: 5px;
@@ -479,13 +475,12 @@ input[type='range'] {
   color: #1b2228;
   white-space: nowrap;
   cursor: pointer;
-  transition: transform 0.15s ease, background 0.15s ease;
+  transition: background 0.15s ease;
 }
 
 .campus-marker:hover {
-  transform: translateY(-2px) scale(1.04);
   background: #ffffff;
-  z-index: 10;
+  z-index: 12;
 }
 
 .marker-badge {
@@ -511,53 +506,6 @@ input[type='range'] {
   background: #1c7293;
 }
 
-.marker-badge.rec {
-  background: #2f7d4b;
-}
-
-/* MapLibre Popup Override */
-.maplibregl-popup-content {
-  background: var(--paper-solid) !important;
-  border: 1.5px solid var(--ink-border-strong) !important;
-  border-radius: 10px !important;
-  padding: 10px 14px !important;
-  box-shadow: var(--shadow-md) !important;
-  font-family: var(--font-sans) !important;
-  color: var(--ink) !important;
-}
-
-.popup-title {
-  font-family: var(--font-display);
-  font-size: 14px;
-  font-weight: 700;
-  margin-bottom: 3px;
-}
-
-.popup-meta {
-  font-size: 11.5px;
-  color: var(--ink-muted);
-  line-height: 1.4;
-}
-
-/* Keep MapLibre native nav controls crisp & top-right */
-.maplibregl-ctrl-top-right {
-  top: 12px;
-  right: 12px;
-}
-
-.maplibregl-ctrl-group {
-  background: var(--paper-bg) !important;
-  backdrop-filter: blur(10px);
-  border: 1.5px solid var(--ink-border-strong) !important;
-  border-radius: 10px !important;
-  box-shadow: var(--shadow-sm) !important;
-  overflow: hidden;
-}
-
-.maplibregl-ctrl-attrib {
-  display: none !important;
-}
-
 @media (max-width: 640px) {
   .hud-top-left,
   .hud-bottom-left {
@@ -570,7 +518,7 @@ input[type='range'] {
   }
 
   .hud-bottom-left {
-    bottom: 44px;
+    bottom: 42px;
   }
 
   .meta-pill {
