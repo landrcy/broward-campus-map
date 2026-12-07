@@ -1,15 +1,17 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /* ==========================================================================
-   Isometric Broward — Bright, Color-Accurate Orthographic 3D Campus Engine
-   - 4096px crisp Isometric-SF-palette OSM vector ground with true-angle
-     parking lots, tennis courts, baseball fields, walkways & lakes
-   - 275 exact real OSM buildings with satellite-matched roof colors, true
-     Broward College / FAU exterior palettes, skylights, HVAC & crisp outlines
-   - 520 neatly aligned 3D parked cars + 1,500 multi-clustered outlined oaks
-     & 7-frond arching royal palms
-   - Complete 26 clean background-free labels + highlighted student spots
-     (Honors Lounge, Library Study Commons, Seahawk Cafe, FAU Oasis Lounge)
+   Isometric Broward — Expanded 118 km² South Florida 3D Isometric Engine
+   Covers Broward College Central Campus, Cooper City, Davie, Plantation,
+   Nova Southeastern University, Tree Tops Park, Brian Piccolo Sports Park,
+   and the Seminole Hard Rock Guitar Hotel.
+   - Dual-resolution 4096px Isometric SF vector ground (County + Campus inset)
+   - 9,500 real regional buildings batched via mergeGeometries (~11 draw calls)
+   - 275 color-accurate detailed Broward College campus buildings + 520 cars
+   - 4,100 real-canopy 3D trees (multi-clustered oaks & 7-frond royal palms)
+   - Custom 3D Seminole Hard Rock Guitar Hotel landmark tower
+   - Silky-smooth multi-touch pinch-to-zoom & log-space zoom damping
    ========================================================================== */
 
 const canvas = document.getElementById('scene-canvas');
@@ -18,10 +20,10 @@ const loaderEl = document.getElementById('loader');
 const loaderText = document.getElementById('loader-text');
 
 const state = {
-  target: new THREE.Vector3(-42, 0, -20),
+  target: new THREE.Vector3(0, 0, 0),
   azimuth: 45,
   elevation: 36,
-  zoom: 1.2,
+  zoom: 1.1,
   outlineStrength: 75,
   sunAngle: 135,
   showTrees: true,
@@ -38,12 +40,16 @@ const anim = {
 };
 
 let renderer, scene, camera, sunLight;
-let groundMesh = null;
-let isoGroundTex = null;
-let satGroundTex = null;
-let sceneData = null;
-const frustumSize = 620;
+let regionGroundMesh = null;
+let campusGroundMesh = null;
+let regionIsoTex = null, regionSatTex = null;
+let campusIsoTex = null, campusSatTex = null;
 
+let regionData = null;
+let campusData = null;
+let campusOffset = [0, 0];
+
+const frustumSize = 640;
 const buildingMeshes = [];
 const outlineMaterials = [];
 let treesGroup = null;
@@ -52,7 +58,7 @@ let selectedMesh = null;
 let selectedOrigEmissive = null;
 
 /* --------------------------------------------------------------------------
-   Color-Accurate Broward College & FAU Davie Facade Textures
+   Color-Accurate Broward College & South Florida Facade Textures
    -------------------------------------------------------------------------- */
 function makeFacadeTexture(kind) {
   const c = document.createElement('canvas');
@@ -61,7 +67,6 @@ function makeFacadeTexture(kind) {
   const ctx = c.getContext('2d');
 
   if (kind === 'bc_glass') {
-    // Library (17), Student Services (19), Health Sim (1008): crisp off-white limestone & reflective blue glass
     ctx.fillStyle = '#ecebe6';
     ctx.fillRect(0, 0, 256, 256);
     for (let f = 0; f < 4; f++) {
@@ -80,7 +85,6 @@ function makeFacadeTexture(kind) {
       for (let x = 32; x < 256; x += 32) ctx.fillRect(x, y + 12, 2, 42);
     }
   } else if (kind === 'bc_honors') {
-    // Building 3 Honors College & Honors Lounge: warm sunlit cream limestone, gold-bronze trim & tall windows
     ctx.fillStyle = '#f0e6d2';
     ctx.fillRect(0, 0, 256, 256);
     for (let f = 0; f < 4; f++) {
@@ -97,7 +101,6 @@ function makeFacadeTexture(kind) {
       }
     }
   } else if (kind === 'fau_brick') {
-    // FAU Davie (49, 52, 54): authentic warm terracotta brick & cream spandrels with dark glass
     ctx.fillStyle = '#cc8162';
     ctx.fillRect(0, 0, 256, 256);
     ctx.fillStyle = 'rgba(115, 50, 32, 0.14)';
@@ -114,7 +117,6 @@ function makeFacadeTexture(kind) {
       }
     }
   } else if (kind === 'bc_stucco') {
-    // Core Broward College halls (4, 5, 6, 7, 8, 9, 10, 13, 15): warm beige/buff concrete & teal-slate glass
     ctx.fillStyle = '#e7dcc8';
     ctx.fillRect(0, 0, 256, 256);
     for (let f = 0; f < 4; f++) {
@@ -129,7 +131,6 @@ function makeFacadeTexture(kind) {
       }
     }
   } else if (kind === 'bc_modern') {
-    // Institute of Public Safety (21/22), Planetarium (16): clean pale concrete-gray & horizontal glazing
     ctx.fillStyle = '#e4e2dc';
     ctx.fillRect(0, 0, 256, 256);
     for (let f = 0; f < 4; f++) {
@@ -142,7 +143,6 @@ function makeFacadeTexture(kind) {
       for (let x = 10; x < 246; x += 58) ctx.fillRect(x, y + 16, 8, 34);
     }
   } else if (kind === 'garage') {
-    // Parking Garage (108): sunlit architectural concrete decks & open shadowed bays
     ctx.fillStyle = '#e3e0d8';
     ctx.fillRect(0, 0, 256, 256);
     const dh = 256 / 5;
@@ -198,9 +198,168 @@ function makeFacadeTexture(kind) {
 }
 
 /* --------------------------------------------------------------------------
-   Build 275 Color-Accurate OSM Buildings with Skylights, HVAC & Outlines
+   Build 9,500 Real Regional Broward/Cooper City Buildings (Batched ~11 Draw Calls!)
    -------------------------------------------------------------------------- */
-function buildBuildings(buildings) {
+function buildRegionalBuildings(buildings) {
+  // Style buckets: 0=res_terra, 1=res_slate, 2=commercial, 3=civic/campus, 4=highrise
+  const buckets = [[], [], [], [], []];
+  const roofBuckets = [[], [], [], [], []];
+  const outlinePositions = [];
+
+  for (let i = 0; i < buildings.length; i++) {
+    const [h, style, pts] = buildings[i];
+    if (!pts || pts.length < 3) continue;
+
+    const shape = new THREE.Shape();
+    shape.moveTo(pts[0][0], -pts[0][1]);
+    for (let k = 1; k < pts.length; k++) shape.lineTo(pts[k][0], -pts[k][1]);
+    shape.closePath();
+
+    // Fast lightweight extrusion
+    const geom = new THREE.ExtrudeGeometry(shape, {
+      depth: h,
+      bevelEnabled: false,
+      curveSegments: 1
+    });
+    geom.rotateX(-Math.PI / 2);
+    const nonIdx = geom.index ? geom.toNonIndexed() : geom;
+
+    // Separate roof (materialIndex 0) vs wall (materialIndex 1) via ExtrudeGeometry groups
+    const posAttr = nonIdx.attributes.position;
+    const groups = nonIdx.groups;
+    const bIdx = Math.min(4, Math.max(0, style));
+
+    if (groups && groups.length >= 2) {
+      // Top/bottom caps are group 0, side walls are group 1
+      const g0 = groups[0];
+      const g1 = groups[1];
+      const roofGeom = new THREE.BufferGeometry();
+      roofGeom.setAttribute('position', new THREE.BufferAttribute(posAttr.array.slice(g0.start * 3, (g0.start + g0.count) * 3), 3));
+      roofGeom.computeVertexNormals();
+      roofBuckets[bIdx].push(roofGeom);
+
+      const wallGeom = new THREE.BufferGeometry();
+      wallGeom.setAttribute('position', new THREE.BufferAttribute(posAttr.array.slice(g1.start * 3, (g1.start + g1.count) * 3), 3));
+      wallGeom.computeVertexNormals();
+      buckets[bIdx].push(wallGeom);
+    } else {
+      buckets[bIdx].push(nonIdx);
+    }
+
+    // Crisp lightweight roof-rim outline for every building (1 single merged LineSegments!)
+    for (let k = 0; k < pts.length; k++) {
+      const a = pts[k];
+      const b = pts[(k + 1) % pts.length];
+      outlinePositions.push(a[0], h + 0.08, a[1], b[0], h + 0.08, b[1]);
+    }
+  }
+
+  const wallColors = [0xf2e8d6, 0xeee6d8, 0xe4e1d8, 0xe8dfd0, 0xd8e2ea];
+  const roofColors = [0xc97b59, 0x848c92, 0xdad7cf, 0xd4cfc4, 0xc3d0da];
+
+  const group = new THREE.Group();
+
+  for (let bIdx = 0; bIdx < 5; bIdx++) {
+    if (buckets[bIdx].length) {
+      const mergedWalls = mergeGeometries(buckets[bIdx], false);
+      const wallMesh = new THREE.Mesh(
+        mergedWalls,
+        new THREE.MeshLambertMaterial({ color: wallColors[bIdx] })
+      );
+      wallMesh.castShadow = bIdx >= 2; // Larger buildings cast shadows for speed
+      wallMesh.receiveShadow = true;
+      group.add(wallMesh);
+      buckets[bIdx].forEach((g) => g.dispose());
+    }
+
+    if (roofBuckets[bIdx].length) {
+      const mergedRoofs = mergeGeometries(roofBuckets[bIdx], false);
+      const roofMesh = new THREE.Mesh(
+        mergedRoofs,
+        new THREE.MeshLambertMaterial({ color: roofColors[bIdx] })
+      );
+      roofMesh.receiveShadow = true;
+      group.add(roofMesh);
+      roofBuckets[bIdx].forEach((g) => g.dispose());
+    }
+  }
+
+  // Single merged LineSegments draw call for ALL 9,500 regional building roof outlines!
+  if (outlinePositions.length) {
+    const outGeom = new THREE.BufferGeometry();
+    outGeom.setAttribute('position', new THREE.Float32BufferAttribute(outlinePositions, 3));
+    const regEdgeMat = new THREE.LineBasicMaterial({
+      color: 0x242c34,
+      transparent: true,
+      opacity: 0.52
+    });
+    outlineMaterials.push(regEdgeMat);
+    group.add(new THREE.LineSegments(outGeom, regEdgeMat));
+  }
+
+  scene.add(group);
+}
+
+/* --------------------------------------------------------------------------
+   Custom 3D Seminole Hard Rock Guitar Hotel Landmark Tower (450 ft / 137 m!)
+   -------------------------------------------------------------------------- */
+function buildGuitarHotel(gx, gz) {
+  const g = new THREE.Group();
+  g.position.set(gx, 0, gz);
+
+  // Sculpted guitar-body silhouette extruded in sparkling blue-cyan architectural glass
+  const shape = new THREE.Shape();
+  shape.moveTo(0, 0);
+  shape.bezierCurveTo(36, 0, 44, 24, 34, 52);     // lower bout right
+  shape.bezierCurveTo(26, 70, 20, 78, 26, 94);    // waist right
+  shape.bezierCurveTo(32, 110, 24, 134, 0, 137);  // upper bout right to top
+  shape.bezierCurveTo(-24, 134, -32, 110, -26, 94); // upper bout left
+  shape.bezierCurveTo(-20, 78, -26, 70, -34, 52);   // waist left
+  shape.bezierCurveTo(-44, 24, -36, 0, 0, 0);       // lower bout left
+
+  const geom = new THREE.ExtrudeGeometry(shape, {
+    depth: 22,
+    bevelEnabled: true,
+    bevelThickness: 2,
+    bevelSize: 1.5,
+    bevelSegments: 2,
+    curveSegments: 16
+  });
+  geom.translate(0, 0, -11);
+
+  const glassMat = new THREE.MeshPhongMaterial({
+    color: 0x5ea8dc,
+    emissive: 0x163c5e,
+    specular: 0xdff4ff,
+    shininess: 90
+  });
+
+  const tower = new THREE.Mesh(geom, glassMat);
+  tower.rotation.y = Math.PI * 0.25;
+  tower.castShadow = true;
+  tower.receiveShadow = true;
+
+  const edgeMat = new THREE.LineBasicMaterial({ color: 0x1a334a, transparent: true, opacity: 0.72 });
+  outlineMaterials.push(edgeMat);
+  tower.add(new THREE.LineSegments(new THREE.EdgesGeometry(geom, 24), edgeMat));
+
+  // Signature 6 glowing guitar strings up the center facade
+  const stringMat = new THREE.MeshBasicMaterial({ color: 0xe6f8ff });
+  for (let s = -2.5; s <= 2.5; s += 1.0) {
+    const str = new THREE.Mesh(new THREE.BoxGeometry(0.6, 124, 26), stringMat);
+    str.position.set(s * 2.2, 66, 0);
+    tower.add(str);
+  }
+
+  g.add(tower);
+  scene.add(g);
+}
+
+/* --------------------------------------------------------------------------
+   Build 275 High-Detail Color-Accurate Broward College Campus Buildings
+   -------------------------------------------------------------------------- */
+function buildCampusBuildings(buildings, offset) {
+  const [ox, oz] = offset;
   const wallMaterials = {
     bc_glass: new THREE.MeshLambertMaterial({ map: makeFacadeTexture('bc_glass') }),
     bc_honors: new THREE.MeshLambertMaterial({ map: makeFacadeTexture('bc_honors') }),
@@ -228,6 +387,7 @@ function buildBuildings(buildings) {
   outlineMaterials.push(edgeMat, subEdgeMat);
 
   const group = new THREE.Group();
+  group.position.set(ox, 0.08, oz);
   const boxGeom = new THREE.BoxGeometry(1, 1, 1);
 
   buildings.forEach((b, idx) => {
@@ -250,7 +410,6 @@ function buildBuildings(buildings) {
     });
 
     const wallMat = (wallMaterials[b.s] || wallMaterials.bc_stucco).clone();
-    // Use real satellite-sampled roof color for flat roofs so every building is color-accurate!
     const topMat = isHipped
       ? resRoofs[idx % resRoofs.length]
       : new THREE.MeshLambertMaterial({ color: b.rc || '#e4e0d8' });
@@ -259,7 +418,7 @@ function buildBuildings(buildings) {
     mesh.rotation.x = -Math.PI / 2;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
-    mesh.userData = { name: b.n, height: b.h, area: b.a, center: b.c };
+    mesh.userData = { name: b.n, height: b.h, area: b.a };
     mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(extrudeGeom, 24), edgeMat));
     group.add(mesh);
     buildingMeshes.push(mesh);
@@ -294,7 +453,6 @@ function buildBuildings(buildings) {
       const dome = new THREE.Mesh(domeGeom, domeMat);
       dome.position.set(cx, wallH, cz);
       dome.castShadow = true;
-      dome.receiveShadow = true;
       dome.add(new THREE.LineSegments(new THREE.EdgesGeometry(domeGeom, 28), subEdgeMat));
       group.add(dome);
     } else if (b.r === 'theater') {
@@ -302,11 +460,9 @@ function buildBuildings(buildings) {
       fly.scale.set(bw * 0.36, 5.2, bd * 0.38);
       fly.position.set(cx, wallH + 2.6, cz);
       fly.castShadow = true;
-      fly.receiveShadow = true;
       fly.add(new THREE.LineSegments(new THREE.EdgesGeometry(boxGeom), edgeMat));
       group.add(fly);
     } else if (b.a > 450 && b.s !== 'garage') {
-      // Rooftop mechanical units + architectural glass skylight on flagship halls
       if (b.s === 'bc_glass' || b.s === 'bc_honors' || b.s === 'fau_brick') {
         const sky = new THREE.Mesh(boxGeom, skylightMat);
         sky.scale.set(Math.min(bw * 0.28, 12), 0.7, Math.min(bd * 0.16, 6));
@@ -319,13 +475,14 @@ function buildBuildings(buildings) {
         const uw = Math.min(bw * 0.18, 6.5);
         const ud = Math.min(bd * 0.14, 4.6);
         const uh = u === 0 ? 1.9 : 1.2;
-        const ox = (u - (unitCount - 1) * 0.5) * Math.min(bw * 0.26, 12);
-        const oz = (u % 2 === 0 ? -1 : 1) * Math.min(bd * 0.15, 5);
         const unit = new THREE.Mesh(boxGeom, hvacMat);
         unit.scale.set(uw, uh, ud);
-        unit.position.set(cx + ox, wallH + uh * 0.5, cz + oz);
+        unit.position.set(
+          cx + (u - (unitCount - 1) * 0.5) * Math.min(bw * 0.26, 12),
+          wallH + uh * 0.5,
+          cz + (u % 2 === 0 ? -1 : 1) * Math.min(bd * 0.15, 5)
+        );
         unit.castShadow = true;
-        unit.receiveShadow = true;
         unit.add(new THREE.LineSegments(new THREE.EdgesGeometry(boxGeom), subEdgeMat));
         group.add(unit);
       }
@@ -336,31 +493,29 @@ function buildBuildings(buildings) {
 }
 
 /* --------------------------------------------------------------------------
-   520 Realistic Tiny 3D Parked Cars in Real Parking Lots (InstancedMesh)
+   520 Campus Parked Cars (InstancedMesh)
    -------------------------------------------------------------------------- */
-function buildParkedCars(cars) {
+function buildParkedCars(cars, offset) {
   if (!cars || !cars.length) return;
+  const [ox, oz] = offset;
   const group = new THREE.Group();
+  group.position.set(ox, 0.1, oz);
 
   const bodyGeom = new THREE.BoxGeometry(1.85, 0.72, 4.1);
   bodyGeom.translate(0, 0.42, 0);
-  const bodyMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
-  const bodyInst = new THREE.InstancedMesh(bodyGeom, bodyMat, cars.length);
+  const bodyInst = new THREE.InstancedMesh(bodyGeom, new THREE.MeshLambertMaterial({ color: 0xffffff }), cars.length);
   bodyInst.castShadow = true;
-  bodyInst.receiveShadow = true;
 
   const cabinGeom = new THREE.BoxGeometry(1.58, 0.58, 2.1);
   cabinGeom.translate(0, 1.0, -0.15);
-  const cabinMat = new THREE.MeshLambertMaterial({ color: 0x3b4d5c });
-  const cabinInst = new THREE.InstancedMesh(cabinGeom, cabinMat, cars.length);
+  const cabinInst = new THREE.InstancedMesh(cabinGeom, new THREE.MeshLambertMaterial({ color: 0x3b4d5c }), cars.length);
 
-  // Realistic South Florida commuter car palette
   const carColors = [0xf2f2ef, 0xd8dce0, 0x9aa4ae, 0x455260, 0x3a6490, 0xb84a42, 0xcab898];
   const dummy = new THREE.Object3D();
   const col = new THREE.Color();
 
   cars.forEach(([x, z, rot, cIdx], i) => {
-    dummy.position.set(x, 0.05, z);
+    dummy.position.set(x, 0, z);
     dummy.rotation.set(0, rot, 0);
     dummy.scale.set(1, 1, 1);
     dummy.updateMatrix();
@@ -373,18 +528,24 @@ function buildParkedCars(cars) {
   bodyInst.instanceMatrix.needsUpdate = true;
   bodyInst.instanceColor.needsUpdate = true;
   cabinInst.instanceMatrix.needsUpdate = true;
-
   group.add(bodyInst, cabinInst);
   scene.add(group);
 }
 
 /* --------------------------------------------------------------------------
-   Detailed Isometric-SF-Style 3D Trees (Multi-Clustered Oaks & Frond Palms)
+   4,100 Detailed Isometric-SF 3D Trees (Campus + Broward/Cooper City)
    -------------------------------------------------------------------------- */
-function buildDetailedTrees(trees) {
+function buildAllTrees(campusTrees, regTrees, offset) {
   treesGroup = new THREE.Group();
-  const oaks = trees.filter((t) => t[2] === 0);
-  const palms = trees.filter((t) => t[2] === 1);
+  const [ox, oz] = offset;
+
+  const allTrees = [
+    ...campusTrees.map(([x, z, k, s]) => [x + ox, z + oz, k, s]),
+    ...regTrees
+  ];
+
+  const oaks = allTrees.filter((t) => t[2] === 0);
+  const palms = allTrees.filter((t) => t[2] === 1);
   const dummy = new THREE.Object3D();
   const color = new THREE.Color();
 
@@ -397,19 +558,17 @@ function buildDetailedTrees(trees) {
   outlineMaterials.push(treeOutlineMat);
 
   if (oaks.length > 0) {
-    const trunkGeom = new THREE.CylinderGeometry(0.38, 0.65, 3.0, 6);
+    const trunkGeom = new THREE.CylinderGeometry(0.38, 0.65, 3.0, 5);
     trunkGeom.translate(0, 1.5, 0);
     const trunkInst = new THREE.InstancedMesh(
       trunkGeom,
       new THREE.MeshLambertMaterial({ color: 0x725943 }),
       oaks.length
     );
-    trunkInst.castShadow = true;
 
     const puffSpecs = [
       { r: 2.35, sx: 1.15, sy: 0.82, sz: 1.1,  x: -1.1, y: 3.9, z:  0.6, palette: [0x588a3e, 0x629644, 0x4f7f38] },
       { r: 2.25, sx: 1.12, sy: 0.84, sz: 1.12, x:  1.2, y: 4.1, z: -0.5, palette: [0x659947, 0x70a64e, 0x5c8e40] },
-      { r: 2.1,  sx: 1.08, sy: 0.85, sz: 1.08, x:  0.2, y: 4.0, z: -1.2, palette: [0x54833b, 0x5f9142, 0x4b7834] },
       { r: 2.25, sx: 1.1,  sy: 0.78, sz: 1.1,  x:  0.0, y: 5.3, z:  0.15, palette: [0x7eb355, 0x89be5e, 0x72a84c] }
     ];
 
@@ -418,8 +577,6 @@ function buildDetailedTrees(trees) {
       g.scale(spec.sx, spec.sy, spec.sz);
       g.translate(spec.x, spec.y, spec.z);
       const inst = new THREE.InstancedMesh(g, new THREE.MeshLambertMaterial({ color: 0xffffff }), oaks.length);
-      inst.castShadow = true;
-      inst.receiveShadow = true;
 
       const outG = new THREE.IcosahedronGeometry(spec.r * 1.08, 1);
       outG.scale(spec.sx, spec.sy, spec.sz);
@@ -449,17 +606,14 @@ function buildDetailedTrees(trees) {
   }
 
   if (palms.length > 0) {
-    const pTrunkGeom = new THREE.CylinderGeometry(0.22, 0.42, 7.8, 6);
+    const pTrunkGeom = new THREE.CylinderGeometry(0.22, 0.42, 7.8, 5);
     pTrunkGeom.translate(0, 3.9, 0);
     const pTrunkInst = new THREE.InstancedMesh(
       pTrunkGeom,
       new THREE.MeshLambertMaterial({ color: 0x9b8e7a }),
       palms.length
     );
-    pTrunkInst.castShadow = true;
 
-    const frondCount = 7;
-    const frondMeshes = [];
     const frondShape = new THREE.Shape();
     frondShape.moveTo(0, 0);
     frondShape.quadraticCurveTo(0.42, 1.4, 0.14, 3.2);
@@ -467,7 +621,7 @@ function buildDetailedTrees(trees) {
     frondShape.lineTo(-0.14, 3.2);
     frondShape.quadraticCurveTo(-0.42, 1.4, 0, 0);
 
-    const singleFrond = new THREE.ShapeGeometry(frondShape, 5);
+    const singleFrond = new THREE.ShapeGeometry(frondShape, 4);
     const pos = singleFrond.attributes.position;
     for (let k = 0; k < pos.count; k++) {
       const fy = pos.getY(k);
@@ -476,21 +630,18 @@ function buildDetailedTrees(trees) {
     singleFrond.rotateX(-Math.PI / 2 + 0.35);
     singleFrond.computeVertexNormals();
 
-    const frondMat = new THREE.MeshLambertMaterial({ color: 0x6ea347, side: THREE.DoubleSide });
-    for (let f = 0; f < frondCount; f++) {
+    // Merge all 7 palm fronds into ONE InstancedMesh draw call!
+    const frondParts = [];
+    for (let f = 0; f < 7; f++) {
       const fg = singleFrond.clone();
-      fg.rotateY((f / frondCount) * Math.PI * 2);
+      fg.rotateY((f / 7) * Math.PI * 2);
       fg.translate(0, 7.85, 0);
-      const fInst = new THREE.InstancedMesh(fg, frondMat, palms.length);
-      fInst.castShadow = true;
-      frondMeshes.push(fInst);
+      frondParts.push(fg);
     }
-
-    const heartGeom = new THREE.DodecahedronGeometry(0.75, 0);
-    heartGeom.translate(0, 7.8, 0);
-    const heartInst = new THREE.InstancedMesh(
-      heartGeom,
-      new THREE.MeshLambertMaterial({ color: 0x82b856 }),
+    const mergedCrown = mergeGeometries(frondParts, false);
+    const crownInst = new THREE.InstancedMesh(
+      mergedCrown,
+      new THREE.MeshLambertMaterial({ color: 0x6ea347, side: THREE.DoubleSide }),
       palms.length
     );
 
@@ -500,45 +651,50 @@ function buildDetailedTrees(trees) {
       dummy.scale.set(s, s * 1.04, s);
       dummy.updateMatrix();
       pTrunkInst.setMatrixAt(i, dummy.matrix);
-      heartInst.setMatrixAt(i, dummy.matrix);
-      for (const fm of frondMeshes) fm.setMatrixAt(i, dummy.matrix);
+      crownInst.setMatrixAt(i, dummy.matrix);
     });
 
     pTrunkInst.instanceMatrix.needsUpdate = true;
-    heartInst.instanceMatrix.needsUpdate = true;
-    for (const fm of frondMeshes) fm.instanceMatrix.needsUpdate = true;
-    treesGroup.add(pTrunkInst, heartInst, ...frondMeshes);
+    crownInst.instanceMatrix.needsUpdate = true;
+    treesGroup.add(pTrunkInst, crownInst);
   }
 
   scene.add(treesGroup);
 }
 
 /* --------------------------------------------------------------------------
-   Complete 26 Clean Text-Only Labels + Highlighted Student Spots
+   Zoom-Adaptive Regional & Campus Labels
    -------------------------------------------------------------------------- */
-function setupLandmarks(landmarks) {
+function setupAllLandmarks(regLandmarks, campLandmarks, offset) {
+  const [ox, oz] = offset;
   const select = document.getElementById('landmark-select');
-  select.innerHTML = '<option value="">Fly to building or highlight…</option>';
+  select.innerHTML = '<option value="">Fly to city, park, building, or lounge…</option>';
   markersLayer.innerHTML = '';
   labelItems = [];
 
-  const hiGroup = document.createElement('optgroup');
-  hiGroup.label = '★ Student Highlights & Lounges';
-  const allGroup = document.createElement('optgroup');
-  allGroup.label = 'Campus Buildings & Lakes';
+  const allLandmarks = [];
 
-  landmarks.forEach((lm, idx) => {
+  const regGroup = document.createElement('optgroup');
+  regGroup.label = 'Broward County & Cooper City';
+  const hiGroup = document.createElement('optgroup');
+  hiGroup.label = '★ Broward College Highlights & Lounges';
+  const campGroup = document.createElement('optgroup');
+  campGroup.label = 'Broward College Central Buildings';
+
+  const addLm = (lm, isCampus, targetOptGroup) => {
+    const idx = allLandmarks.length;
+    allLandmarks.push({ ...lm, isCampus });
+
     const opt = document.createElement('option');
     opt.value = String(idx);
-    opt.textContent = lm.type === 'highlight' ? `★ ${lm.id} · ${lm.name}` : `${lm.id} · ${lm.name}`;
-    if (lm.type === 'highlight') hiGroup.appendChild(opt);
-    else allGroup.appendChild(opt);
+    opt.textContent = lm.type === 'highlight' ? `★ ${lm.name}` : (isCampus ? `${lm.id} · ${lm.name}` : lm.name);
+    targetOptGroup.appendChild(opt);
 
     const el = document.createElement('div');
     el.className = `campus-label${lm.type === 'bc' ? '' : ` ${lm.type}`}`;
     if (lm.type === 'highlight') {
-      el.textContent = `★ ${lm.id === 'Q' ? '' : lm.id + ' '}${lm.name}`;
-    } else if (lm.type === 'water' || lm.type === 'rec') {
+      el.textContent = `★ ${isCampus && lm.id !== 'Q' ? lm.id + ' ' : ''}${lm.name}`;
+    } else if (!isCampus || lm.type === 'water' || lm.type === 'rec') {
       el.textContent = lm.name;
     } else {
       el.textContent = `${lm.id} ${lm.name}`;
@@ -546,36 +702,49 @@ function setupLandmarks(landmarks) {
 
     el.addEventListener('click', (e) => {
       e.stopPropagation();
-      focusLandmark(lm);
+      focusLandmark(allLandmarks[idx]);
     });
 
     markersLayer.appendChild(el);
     labelItems.push({
       el,
-      pos: new THREE.Vector3(lm.x, (lm.type === 'water' || lm.type === 'rec') ? 2 : 20, lm.z)
+      isCampus,
+      type: lm.type,
+      pos: new THREE.Vector3(
+        lm.x,
+        lm.id === 'HR' ? 142 : (lm.type === 'water' || lm.type === 'rec' ? 4 : 22),
+        lm.z
+      )
     });
+  };
+
+  regLandmarks.forEach((lm) => addLm(lm, false, regGroup));
+  campLandmarks.forEach((lm) => {
+    const shifted = { ...lm, x: lm.x + ox, z: lm.z + oz };
+    addLm(shifted, true, lm.type === 'highlight' ? hiGroup : campGroup);
   });
 
+  select.appendChild(regGroup);
   select.appendChild(hiGroup);
-  select.appendChild(allGroup);
+  select.appendChild(campGroup);
 
   select.addEventListener('change', (e) => {
     if (e.target.value === '') return;
-    const lm = landmarks[Number(e.target.value)];
+    const lm = allLandmarks[Number(e.target.value)];
     if (lm) focusLandmark(lm);
   });
 
   document.getElementById('btn-random').addEventListener('click', () => {
-    const lm = landmarks[Math.floor(Math.random() * landmarks.length)];
+    const lm = allLandmarks[Math.floor(Math.random() * allLandmarks.length)];
     focusLandmark(lm);
   });
 }
 
 function focusLandmark(lm) {
   anim.target.set(lm.x, 0, lm.z);
-  anim.zoom = 2.3;
-  document.getElementById('zoom-slider').value = 230;
-  document.getElementById('zoom-val').textContent = '2.3×';
+  anim.zoom = lm.isCampus ? 2.15 : (lm.id === 'HR' ? 0.95 : 0.55);
+  document.getElementById('zoom-slider').value = Math.round(anim.zoom * 100);
+  document.getElementById('zoom-val').textContent = `${anim.zoom.toFixed(1)}×`;
   showInspector(lm.name, lm.desc);
 }
 
@@ -589,13 +758,25 @@ function updateLabels() {
   const w = window.innerWidth;
   const h = window.innerHeight;
   const v = new THREE.Vector3();
+  const showCampusDetail = state.zoom >= 0.72;
 
   for (const item of labelItems) {
+    // Hide fine-grained campus building labels when zoomed out to county level
+    if (item.isCampus && !showCampusDetail) {
+      item.el.style.display = 'none';
+      continue;
+    }
+    // Hide the broad "Broward College Central" city label when zoomed right into campus
+    if (!item.isCampus && item.el.textContent === 'Broward College Central' && state.zoom >= 0.95) {
+      item.el.style.display = 'none';
+      continue;
+    }
+
     v.copy(item.pos).project(camera);
     const sx = (v.x * 0.5 + 0.5) * w;
     const sy = (-v.y * 0.5 + 0.5) * h;
 
-    if (v.z > 1 || sx < -80 || sx > w + 80 || sy < -30 || sy > h + 30) {
+    if (v.z > 1 || sx < -100 || sx > w + 100 || sy < -30 || sy > h + 30) {
       item.el.style.display = 'none';
     } else {
       item.el.style.display = 'block';
@@ -617,7 +798,7 @@ function updateCamera() {
   camera.zoom = state.zoom;
   camera.updateProjectionMatrix();
 
-  const dist = 900;
+  const dist = 3800;
   const az = THREE.MathUtils.degToRad(state.azimuth);
   const el = THREE.MathUtils.degToRad(state.elevation);
   camera.position.set(
@@ -631,7 +812,10 @@ function updateCamera() {
 function updateSunLight(angleDeg) {
   state.sunAngle = angleDeg;
   const rad = THREE.MathUtils.degToRad(angleDeg);
-  sunLight.position.set(Math.cos(rad) * 680, 560, Math.sin(rad) * 680);
+  const [ox, oz] = campusOffset;
+  sunLight.position.set(ox + Math.cos(rad) * 1400, 1200, oz + Math.sin(rad) * 1400);
+  sunLight.target.position.set(ox, 0, oz);
+  sunLight.target.updateMatrixWorld();
   document.getElementById('sun-val').textContent = `${Math.round(angleDeg)}°`;
 }
 
@@ -646,7 +830,7 @@ function updateOutline(strength) {
 }
 
 /* --------------------------------------------------------------------------
-   Building Inspector & Raycasting
+   Inspector & Campus Building Picking
    -------------------------------------------------------------------------- */
 function showInspector(title, htmlMeta) {
   document.getElementById('insp-name').textContent = title;
@@ -692,11 +876,11 @@ function pickBuilding(clientX, clientY) {
 }
 
 /* --------------------------------------------------------------------------
-   Pointer Interaction & HUD Controls
+   Silky-Smooth Multi-Touch Pinch-to-Zoom & Cursor-Anchored Wheel Zoom
    -------------------------------------------------------------------------- */
 function clampTarget() {
-  const maxX = (sceneData?.meta.widthMeters || 1400) * 0.42;
-  const maxZ = (sceneData?.meta.depthMeters || 1300) * 0.42;
+  const maxX = (regionData?.meta.widthMeters || 11300) * 0.46;
+  const maxZ = (regionData?.meta.depthMeters || 10460) * 0.46;
   anim.target.x = THREE.MathUtils.clamp(anim.target.x, -maxX, maxX);
   anim.target.z = THREE.MathUtils.clamp(anim.target.z, -maxZ, maxZ);
 }
@@ -713,10 +897,9 @@ function screenDeltaToGround(dx, dy, zoomVal) {
 
 function zoomTowardScreenPoint(clientX, clientY, zoomFactor) {
   const oldZoom = anim.zoom;
-  const newZoom = THREE.MathUtils.clamp(oldZoom * zoomFactor, 0.5, 5.0);
+  const newZoom = THREE.MathUtils.clamp(oldZoom * zoomFactor, 0.14, 4.5);
   if (Math.abs(newZoom - oldZoom) < 1e-5) return;
 
-  // Keep the world point under (clientX, clientY) anchored while zooming
   const offsetX = clientX - window.innerWidth * 0.5;
   const offsetY = clientY - window.innerHeight * 0.5;
   const before = screenDeltaToGround(offsetX, offsetY, oldZoom);
@@ -731,8 +914,35 @@ function zoomTowardScreenPoint(clientX, clientY, zoomFactor) {
   document.getElementById('zoom-val').textContent = `${anim.zoom.toFixed(1)}×`;
 }
 
+function flyToArea(areaKey) {
+  document.querySelectorAll('[data-area]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.area === areaKey);
+  });
+  clearSelection();
+
+  const [ox, oz] = campusOffset;
+  if (areaKey === 'campus') {
+    anim.target.set(ox - 42, 0, oz - 20);
+    anim.zoom = 1.15;
+  } else if (areaKey === 'cooper') {
+    const cc = regionData.landmarks.find((l) => l.id === 'CC');
+    anim.target.set(cc ? cc.x : -1350, 0, cc ? cc.z : 1850);
+    anim.zoom = 0.42;
+  } else if (areaKey === 'hardrock') {
+    const [hx, hz] = regionData.meta.guitarHotel;
+    anim.target.set(hx, 0, hz);
+    anim.zoom = 0.9;
+  } else if (areaKey === 'county') {
+    anim.target.set(0, 0, 0);
+    anim.zoom = 0.16;
+  }
+
+  document.getElementById('zoom-slider').value = Math.round(anim.zoom * 100);
+  document.getElementById('zoom-val').textContent = `${anim.zoom.toFixed(1)}×`;
+}
+
 function bindInteractions() {
-  const activePointers = new Map(); // pointerId -> { x, y }
+  const activePointers = new Map();
   let dragMode = 'pan';
   let moved = 0;
   let wasPinching = false;
@@ -753,10 +963,7 @@ function bindInteractions() {
       wasPinching = true;
       const pts = Array.from(activePointers.values());
       prevPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-      prevPinchMid = {
-        x: (pts[0].x + pts[1].x) * 0.5,
-        y: (pts[0].y + pts[1].y) * 0.5
-      };
+      prevPinchMid = { x: (pts[0].x + pts[1].x) * 0.5, y: (pts[0].y + pts[1].y) * 0.5 };
     }
   });
 
@@ -769,27 +976,19 @@ function bindInteractions() {
     moved += Math.hypot(dx, dy);
 
     if (activePointers.size === 2) {
-      // Silky-smooth two-finger pinch-to-zoom + simultaneous pan
       const pts = Array.from(activePointers.values());
       const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-      const mid = {
-        x: (pts[0].x + pts[1].x) * 0.5,
-        y: (pts[0].y + pts[1].y) * 0.5
-      };
+      const mid = { x: (pts[0].x + pts[1].x) * 0.5, y: (pts[0].y + pts[1].y) * 0.5 };
 
       if (prevPinchMid) {
-        const mdx = mid.x - prevPinchMid.x;
-        const mdy = mid.y - prevPinchMid.y;
-        const g = screenDeltaToGround(mdx, mdy, state.zoom);
+        const g = screenDeltaToGround(mid.x - prevPinchMid.x, mid.y - prevPinchMid.y, state.zoom);
         anim.target.x -= g.gx;
         anim.target.z -= g.gz;
         clampTarget();
       }
-
       if (prevPinchDist > 8 && dist > 8) {
         zoomTowardScreenPoint(mid.x, mid.y, dist / prevPinchDist);
       }
-
       prevPinchDist = dist;
       prevPinchMid = mid;
       return;
@@ -816,28 +1015,26 @@ function bindInteractions() {
       pickBuilding(e.clientX, e.clientY);
     }
     activePointers.delete(e.pointerId);
-    if (activePointers.size < 2) {
-      prevPinchDist = 0;
-      prevPinchMid = null;
-    }
-    if (activePointers.size === 0) {
-      wasPinching = false;
-    }
+    if (activePointers.size < 2) { prevPinchDist = 0; prevPinchMid = null; }
+    if (activePointers.size === 0) wasPinching = false;
   };
 
   canvas.addEventListener('pointerup', endPointer);
   canvas.addEventListener('pointercancel', endPointer);
 
-  // Proportional, cursor-anchored wheel & trackpad pinch zoom
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
     let delta = e.deltaY;
-    if (e.deltaMode === 1) delta *= 24;      // line mode
-    else if (e.deltaMode === 2) delta *= 300; // page mode
+    if (e.deltaMode === 1) delta *= 24;
+    else if (e.deltaMode === 2) delta *= 300;
     delta = THREE.MathUtils.clamp(delta, -140, 140);
     const sensitivity = e.ctrlKey ? 0.008 : 0.0022;
     zoomTowardScreenPoint(e.clientX, e.clientY, Math.exp(-delta * sensitivity));
   }, { passive: false });
+
+  document.querySelectorAll('[data-area]').forEach((btn) => {
+    btn.addEventListener('click', () => flyToArea(btn.dataset.area));
+  });
 
   document.getElementById('outline-slider').addEventListener('input', (e) => updateOutline(Number(e.target.value)));
   document.getElementById('sun-slider').addEventListener('input', (e) => updateSunLight(Number(e.target.value)));
@@ -861,14 +1058,24 @@ function bindInteractions() {
 
   document.getElementById('toggle-sat').addEventListener('change', async (e) => {
     state.useSatellite = e.target.checked;
-    if (state.useSatellite && !satGroundTex) {
-      satGroundTex = await new THREE.TextureLoader().loadAsync('./assets/satellite_ground.jpg');
-      satGroundTex.colorSpace = THREE.SRGBColorSpace;
-      satGroundTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    const loader = new THREE.TextureLoader();
+    if (state.useSatellite && !regionSatTex) {
+      [regionSatTex, campusSatTex] = await Promise.all([
+        loader.loadAsync('./assets/broward_satellite.jpg'),
+        loader.loadAsync('./assets/satellite_ground.jpg')
+      ]);
+      regionSatTex.colorSpace = THREE.SRGBColorSpace;
+      campusSatTex.colorSpace = THREE.SRGBColorSpace;
+      regionSatTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      campusSatTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
     }
-    if (groundMesh) {
-      groundMesh.material.map = state.useSatellite ? satGroundTex : isoGroundTex;
-      groundMesh.material.needsUpdate = true;
+    if (regionGroundMesh) {
+      regionGroundMesh.material.map = state.useSatellite ? regionSatTex : regionIsoTex;
+      regionGroundMesh.material.needsUpdate = true;
+    }
+    if (campusGroundMesh) {
+      campusGroundMesh.material.map = state.useSatellite ? campusSatTex : campusIsoTex;
+      campusGroundMesh.material.needsUpdate = true;
     }
   });
 
@@ -879,26 +1086,13 @@ function bindInteractions() {
     });
   });
 
-  const resetHome = () => {
-    anim.target.set(-42, 0, -20);
-    anim.azimuth = 45;
-    anim.elevation = 36;
-    anim.zoom = 1.2;
-    document.getElementById('tilt-slider').value = 36;
-    document.getElementById('tilt-val').textContent = '36°';
-    document.getElementById('zoom-slider').value = 120;
-    document.getElementById('zoom-val').textContent = '1.2×';
-    syncAngleButtons(45);
-    clearSelection();
-  };
-
-  document.getElementById('btn-reset').addEventListener('click', resetHome);
+  document.getElementById('btn-reset').addEventListener('click', () => flyToArea('campus'));
   document.getElementById('insp-close').addEventListener('click', clearSelection);
 
   document.getElementById('btn-export').addEventListener('click', () => {
     renderer.render(scene, camera);
     const a = document.createElement('a');
-    a.download = 'broward-college-isometric.png';
+    a.download = 'isometric-broward-county.png';
     a.href = canvas.toDataURL('image/png');
     a.click();
   });
@@ -915,7 +1109,7 @@ function bindInteractions() {
   window.addEventListener('keydown', (e) => {
     if (document.activeElement.tagName === 'SELECT') return;
     const k = e.key.toLowerCase();
-    if (k === 'h') resetHome();
+    if (k === 'h') flyToArea('campus');
     else if (k === 'u') toggleUI();
   });
 }
@@ -946,7 +1140,7 @@ async function init() {
     renderer.toneMappingExposure = 1.1;
 
     scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x92b86c);
+    scene.background = new THREE.Color(0x94ba6e);
 
     const aspect = window.innerWidth / window.innerHeight;
     camera = new THREE.OrthographicCamera(
@@ -954,46 +1148,74 @@ async function init() {
       (frustumSize * aspect) / 2,
       frustumSize / 2,
       -frustumSize / 2,
-      -1200,
-      3000
+      -4000,
+      12000
     );
 
-    const hemi = new THREE.HemisphereLight(0xf6fbff, 0x9ab57c, 1.55);
-    scene.add(hemi);
-
+    scene.add(new THREE.HemisphereLight(0xf6fbff, 0x9ab57c, 1.55));
     sunLight = new THREE.DirectionalLight(0xfff9eb, 1.35);
     sunLight.castShadow = true;
     sunLight.shadow.mapSize.set(2048, 2048);
-    const sc = 780;
+    const sc = 1200;
     Object.assign(sunLight.shadow.camera, {
-      left: -sc, right: sc, top: sc, bottom: -sc, near: 50, far: 2000
+      left: -sc, right: sc, top: sc, bottom: -sc, near: 100, far: 4500
     });
     sunLight.shadow.bias = -0.0004;
     scene.add(sunLight);
+    scene.add(sunLight.target);
+
+    loaderText.textContent = 'Loading 118 km² Broward County, Cooper City & Broward College…';
+    const texLoader = new THREE.TextureLoader();
+    const [regRes, campRes, regTex, campTex] = await Promise.all([
+      fetch('./data/broward_region.json').then((r) => r.json()),
+      fetch('./data/campus_data.json').then((r) => r.json()),
+      texLoader.loadAsync('./assets/broward_ground.jpg'),
+      texLoader.loadAsync('./assets/iso_sf_ground.jpg')
+    ]);
+
+    regionData = regRes;
+    campusData = campRes;
+    campusOffset = regionData.meta.campusOffset;
+
+    regionIsoTex = regTex;
+    campusIsoTex = campTex;
+    regionIsoTex.colorSpace = THREE.SRGBColorSpace;
+    campusIsoTex.colorSpace = THREE.SRGBColorSpace;
+    const maxAniso = renderer.capabilities.getMaxAnisotropy();
+    regionIsoTex.anisotropy = maxAniso;
+    campusIsoTex.anisotropy = maxAniso;
+
+    // 1. County-wide 11.3 km x 10.4 km ground plane
+    regionGroundMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(regionData.meta.widthMeters, regionData.meta.depthMeters),
+      new THREE.MeshLambertMaterial({ map: regionIsoTex })
+    );
+    regionGroundMesh.rotation.x = -Math.PI / 2;
+    regionGroundMesh.receiveShadow = true;
+    scene.add(regionGroundMesh);
+
+    // 2. High-res 4096px Broward College Central Campus detail inset
+    campusGroundMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(campusData.meta.widthMeters, campusData.meta.depthMeters),
+      new THREE.MeshLambertMaterial({ map: campusIsoTex })
+    );
+    campusGroundMesh.rotation.x = -Math.PI / 2;
+    campusGroundMesh.position.set(campusOffset[0], 0.08, campusOffset[1]);
+    campusGroundMesh.receiveShadow = true;
+    scene.add(campusGroundMesh);
+
+    // Center initial camera cleanly on Broward College Central Campus (zoom out to see all of Broward!)
+    state.target.set(campusOffset[0] - 42, 0, campusOffset[1] - 20);
+    anim.target.copy(state.target);
     updateSunLight(state.sunAngle);
 
-    loaderText.textContent = 'Loading color-accurate buildings, parked cars & 3D trees…';
-    const [dataRes, groundTex] = await Promise.all([
-      fetch('./data/campus_data.json').then((r) => r.json()),
-      new THREE.TextureLoader().loadAsync('./assets/iso_sf_ground.jpg')
-    ]);
-    sceneData = dataRes;
-    isoGroundTex = groundTex;
-    isoGroundTex.colorSpace = THREE.SRGBColorSpace;
-    isoGroundTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-
-    groundMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(sceneData.meta.widthMeters, sceneData.meta.depthMeters),
-      new THREE.MeshLambertMaterial({ map: isoGroundTex })
-    );
-    groundMesh.rotation.x = -Math.PI / 2;
-    groundMesh.receiveShadow = true;
-    scene.add(groundMesh);
-
-    buildBuildings(sceneData.buildings);
-    buildParkedCars(sceneData.cars);
-    buildDetailedTrees(sceneData.trees);
-    setupLandmarks(sceneData.landmarks);
+    loaderText.textContent = 'Building 9,775 real 3D buildings & 4,100 trees…';
+    buildRegionalBuildings(regionData.buildings);
+    buildGuitarHotel(regionData.meta.guitarHotel[0], regionData.meta.guitarHotel[1]);
+    buildCampusBuildings(campusData.buildings, campusOffset);
+    buildParkedCars(campusData.cars, campusOffset);
+    buildAllTrees(campusData.trees, regionData.trees, campusOffset);
+    setupAllLandmarks(regionData.landmarks, campusData.landmarks, campusOffset);
 
     updateOutline(state.outlineStrength);
     bindInteractions();
@@ -1021,7 +1243,7 @@ async function init() {
     animate();
   } catch (err) {
     console.error(err);
-    loaderText.textContent = `Error loading 3D campus: ${err.message}`;
+    loaderText.textContent = `Error loading Isometric Broward: ${err.message}`;
   }
 }
 

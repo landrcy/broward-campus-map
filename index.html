@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Isometric Broward — Broward College 3D Campus Map</title>
-  <meta name="description" content="Bright, razor-sharp orthographic 3D isometric map of Broward College A. Hugh Adams Central Campus (Davie, FL) in the Isometric SF color palette, built from 100% real OpenStreetMap roads, walkways, parking lots, lakes, building footprints, and detailed 3D trees." />
+  <title>Isometric Broward — Broward County, Cooper City &amp; Broward College 3D Map</title>
+  <meta name="description" content="Interactive orthographic 3D isometric map covering 118 km² of South Florida — Broward College Central Campus, Cooper City, Davie, Plantation, NSU, Tree Tops Park, Brian Piccolo Park, and the Seminole Hard Rock Guitar Hotel." />
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -15,14 +15,15 @@
   <script type="importmap">
     {
       "imports": {
-        "three": "https://unpkg.com/three@0.170.0/build/three.module.js"
+        "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
       }
     }
   </script>
 </head>
 <body>
-  <!-- Full-Viewport Razor-Sharp Orthographic Three.js Canvas -->
-  <main id="scene-viewport" aria-label="Interactive 3D isometric map of Broward College Central Campus">
+  <!-- Full-Viewport Orthographic Three.js Canvas -->
+  <main id="scene-viewport" aria-label="Interactive 3D isometric map of Broward County, Cooper City, and Broward College">
     <canvas id="scene-canvas"></canvas>
     <div id="markers-layer" class="markers-layer"></div>
   </main>
@@ -31,16 +32,16 @@
   <div id="loader" class="loader" role="status" aria-live="polite">
     <div class="loader-card">
       <div class="loader-spinner"></div>
-      <p id="loader-text">Loading Isometric Broward 3D campus…</p>
+      <p id="loader-text">Loading Broward County, Cooper City &amp; Broward College…</p>
     </div>
   </div>
 
-  <!-- Top-Left Minimal Header -->
+  <!-- Top-Left Minimal Header & Area Jump -->
   <header id="hud-header" class="hud-panel hud-top-left">
     <div class="brand-row">
       <div>
         <h1>Isometric Broward</h1>
-        <p class="subtitle">Broward College Central Campus · Davie, FL</p>
+        <p class="subtitle">Broward College · Cooper City · Davie · Plantation</p>
       </div>
       <button id="btn-toggle-ui" class="icon-btn" title="Hide UI (U)" aria-label="Hide UI">
         <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8">
@@ -50,12 +51,20 @@
       </button>
     </div>
 
+    <!-- Quick-Jump Area Pills -->
+    <nav class="area-pills" aria-label="Quick jump to South Florida areas">
+      <button class="area-btn active" data-area="campus">BC Central</button>
+      <button class="area-btn" data-area="cooper">Cooper City</button>
+      <button class="area-btn" data-area="hardrock">Hard Rock</button>
+      <button class="area-btn" data-area="county">County</button>
+    </nav>
+
     <div class="landmark-bar">
-      <label for="landmark-select" class="sr-only">Jump to campus building or landmark</label>
+      <label for="landmark-select" class="sr-only">Jump to building, park, or city landmark</label>
       <select id="landmark-select" class="select-input">
-        <option value="">Fly to campus landmark…</option>
+        <option value="">Fly to landmark or lounge…</option>
       </select>
-      <button id="btn-random" class="icon-btn" title="Fly to random campus landmark" aria-label="Random landmark">
+      <button id="btn-random" class="icon-btn" title="Fly to random Broward landmark" aria-label="Random landmark">
         <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8">
           <rect x="3" y="3" width="14" height="14" rx="2.5" />
           <circle cx="7" cy="7" r="1" fill="currentColor" />
@@ -67,10 +76,10 @@
       </button>
     </div>
 
-    <!-- Selected Building Inspector -->
-    <div id="inspector-card" class="inspector-card hidden" role="region" aria-label="Selected building details">
+    <!-- Selected Building / Landmark Inspector -->
+    <div id="inspector-card" class="inspector-card hidden" role="region" aria-label="Selected place details">
       <div class="inspector-top">
-        <strong id="insp-name">Building</strong>
+        <strong id="insp-name">Location</strong>
         <button id="insp-close" class="insp-close" aria-label="Close inspector">&times;</button>
       </div>
       <p id="insp-meta" class="inspector-meta"></p>
@@ -113,9 +122,9 @@
       <label class="slider-control">
         <div class="slider-header">
           <span>Zoom</span>
-          <span id="zoom-val">1.2×</span>
+          <span id="zoom-val">1.1×</span>
         </div>
-        <input id="zoom-slider" type="range" min="50" max="500" value="120" />
+        <input id="zoom-slider" type="range" min="14" max="450" value="110" />
       </label>
     </div>
 
@@ -149,9 +158,9 @@
   </aside>
 
   <footer id="hud-meta" class="meta-pill">
-    <span>Drag: Pan · Scroll: Zoom · Right-Drag: Rotate · H: Home</span>
+    <span>118 km² Broward · Pinch / Scroll: Zoom · Drag: Pan · H: Home</span>
     <span class="dot">·</span>
-    <span>100% Real OSM Geometry</span>
+    <span>Real OSM &amp; Esri</span>
   </footer>
 
   <script type="module" src="app.js"></script>
