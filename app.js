@@ -40,8 +40,10 @@ const anim = {
 };
 
 let renderer, scene, camera, sunLight;
+let backdropGroundMesh = null;
 let regionGroundMesh = null;
 let campusGroundMesh = null;
+let backdropIsoTex = null, backdropSatTex = null;
 let regionIsoTex = null, regionSatTex = null;
 let campusIsoTex = null, campusSatTex = null;
 
@@ -298,6 +300,48 @@ function buildRegionalBuildings(buildings) {
   }
 
   scene.add(group);
+}
+
+/* --------------------------------------------------------------------------
+   Build ALL 33,427 Real Residential Houses in Cooper City, Davie & Plantation
+   in ONLY 2 InstancedMesh Draw Calls (Stucco Walls + Pitched Terracotta Roofs!)
+   -------------------------------------------------------------------------- */
+function buildRegionalHouses(houses) {
+  if (!houses || !houses.length) return;
+
+  const wallGeom = new THREE.BoxGeometry(1, 3.8, 1);
+  wallGeom.translate(0, 1.9, 0);
+  const wallMat = new THREE.MeshLambertMaterial({ color: 0xf4ead8 });
+  const wallInst = new THREE.InstancedMesh(wallGeom, wallMat, houses.length);
+  wallInst.receiveShadow = true;
+
+  const roofGeom = new THREE.ConeGeometry(Math.SQRT1_2 * 1.06, 2.3, 4);
+  roofGeom.rotateY(Math.PI / 4);
+  roofGeom.translate(0, 3.8 + 1.15, 0);
+  const roofMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+  const roofInst = new THREE.InstancedMesh(roofGeom, roofMat, houses.length);
+  roofInst.receiveShadow = true;
+
+  const roofPalette = [0xc97b59, 0xb86d4f, 0x9c7d64, 0x7c868e];
+  const dummy = new THREE.Object3D();
+  const col = new THREE.Color();
+
+  for (let i = 0; i < houses.length; i++) {
+    const [cx, cz, w, d, rotDeg, rstyle] = houses[i];
+    dummy.position.set(cx, 0, cz);
+    dummy.rotation.set(0, -THREE.MathUtils.degToRad(rotDeg), 0);
+    dummy.scale.set(w, 1, d);
+    dummy.updateMatrix();
+    wallInst.setMatrixAt(i, dummy.matrix);
+    roofInst.setMatrixAt(i, dummy.matrix);
+    col.setHex(roofPalette[rstyle % roofPalette.length]);
+    roofInst.setColorAt(i, col);
+  }
+
+  wallInst.instanceMatrix.needsUpdate = true;
+  roofInst.instanceMatrix.needsUpdate = true;
+  roofInst.instanceColor.needsUpdate = true;
+  scene.add(wallInst, roofInst);
 }
 
 /* --------------------------------------------------------------------------
@@ -897,7 +941,7 @@ function screenDeltaToGround(dx, dy, zoomVal) {
 
 function zoomTowardScreenPoint(clientX, clientY, zoomFactor) {
   const oldZoom = anim.zoom;
-  const newZoom = THREE.MathUtils.clamp(oldZoom * zoomFactor, 0.14, 4.5);
+  const newZoom = THREE.MathUtils.clamp(oldZoom * zoomFactor, 0.06, 4.5);
   if (Math.abs(newZoom - oldZoom) < 1e-5) return;
 
   const offsetX = clientX - window.innerWidth * 0.5;
@@ -934,7 +978,7 @@ function flyToArea(areaKey) {
     anim.zoom = 0.9;
   } else if (areaKey === 'county') {
     anim.target.set(0, 0, 0);
-    anim.zoom = 0.16;
+    anim.zoom = 0.11;
   }
 
   document.getElementById('zoom-slider').value = Math.round(anim.zoom * 100);
@@ -1060,14 +1104,20 @@ function bindInteractions() {
     state.useSatellite = e.target.checked;
     const loader = new THREE.TextureLoader();
     if (state.useSatellite && !regionSatTex) {
-      [regionSatTex, campusSatTex] = await Promise.all([
+      [backdropSatTex, regionSatTex, campusSatTex] = await Promise.all([
+        loader.loadAsync('./assets/south_florida_sat_backdrop.jpg'),
         loader.loadAsync('./assets/broward_satellite.jpg'),
         loader.loadAsync('./assets/satellite_ground.jpg')
       ]);
-      regionSatTex.colorSpace = THREE.SRGBColorSpace;
-      campusSatTex.colorSpace = THREE.SRGBColorSpace;
-      regionSatTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-      campusSatTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      const maxA = renderer.capabilities.getMaxAnisotropy();
+      [backdropSatTex, regionSatTex, campusSatTex].forEach((t) => {
+        t.colorSpace = THREE.SRGBColorSpace;
+        t.anisotropy = maxA;
+      });
+    }
+    if (backdropGroundMesh) {
+      backdropGroundMesh.material.map = state.useSatellite ? backdropSatTex : backdropIsoTex;
+      backdropGroundMesh.material.needsUpdate = true;
     }
     if (regionGroundMesh) {
       regionGroundMesh.material.map = state.useSatellite ? regionSatTex : regionIsoTex;
@@ -1164,11 +1214,12 @@ async function init() {
     scene.add(sunLight);
     scene.add(sunLight.target);
 
-    loaderText.textContent = 'Loading 118 km² Broward County, Cooper City & Broward College…';
+    loaderText.textContent = 'Loading South Florida, Cooper City & Broward College…';
     const texLoader = new THREE.TextureLoader();
-    const [regRes, campRes, regTex, campTex] = await Promise.all([
+    const [regRes, campRes, bgTex, regTex, campTex] = await Promise.all([
       fetch('./data/broward_region.json').then((r) => r.json()),
       fetch('./data/campus_data.json').then((r) => r.json()),
+      texLoader.loadAsync('./assets/south_florida_backdrop.jpg'),
       texLoader.loadAsync('./assets/broward_ground.jpg'),
       texLoader.loadAsync('./assets/iso_sf_ground.jpg')
     ]);
@@ -1177,15 +1228,28 @@ async function init() {
     campusData = campRes;
     campusOffset = regionData.meta.campusOffset;
 
+    backdropIsoTex = bgTex;
     regionIsoTex = regTex;
     campusIsoTex = campTex;
-    regionIsoTex.colorSpace = THREE.SRGBColorSpace;
-    campusIsoTex.colorSpace = THREE.SRGBColorSpace;
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
-    regionIsoTex.anisotropy = maxAniso;
-    campusIsoTex.anisotropy = maxAniso;
+    [backdropIsoTex, regionIsoTex, campusIsoTex].forEach((t) => {
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.anisotropy = maxAniso;
+    });
 
-    // 1. County-wide 11.3 km x 10.4 km ground plane
+    // 0. Giant 52 km x 52 km surrounding South Florida backdrop (Everglades -> Atlantic Ocean!)
+    if (regionData.meta.backdrop) {
+      const bm = regionData.meta.backdrop;
+      backdropGroundMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(bm.widthMeters, bm.depthMeters),
+        new THREE.MeshLambertMaterial({ map: backdropIsoTex })
+      );
+      backdropGroundMesh.rotation.x = -Math.PI / 2;
+      backdropGroundMesh.position.set(bm.offset[0], -0.25, bm.offset[1]);
+      scene.add(backdropGroundMesh);
+    }
+
+    // 1. County-wide 11.3 km x 10.4 km detailed ground plane
     regionGroundMesh = new THREE.Mesh(
       new THREE.PlaneGeometry(regionData.meta.widthMeters, regionData.meta.depthMeters),
       new THREE.MeshLambertMaterial({ map: regionIsoTex })
@@ -1204,12 +1268,12 @@ async function init() {
     campusGroundMesh.receiveShadow = true;
     scene.add(campusGroundMesh);
 
-    // Center initial camera cleanly on Broward College Central Campus (zoom out to see all of Broward!)
     state.target.set(campusOffset[0] - 42, 0, campusOffset[1] - 20);
     anim.target.copy(state.target);
     updateSunLight(state.sunAngle);
 
-    loaderText.textContent = 'Building 9,775 real 3D buildings & 4,100 trees…';
+    loaderText.textContent = 'Building 38,000+ real 3D buildings & 4,100 trees…';
+    buildRegionalHouses(regionData.houses);
     buildRegionalBuildings(regionData.buildings);
     buildGuitarHotel(regionData.meta.guitarHotel[0], regionData.meta.guitarHotel[1]);
     buildCampusBuildings(campusData.buildings, campusOffset);
